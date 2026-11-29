@@ -1,5 +1,5 @@
 import { DataSource } from 'typeorm';
-import { allEntities, Like, Pass, DailyLike, Block } from './index';
+import { allEntities, Like, Pass, DailyLike, Block, Match, Boost } from './index';
 
 /**
  * Regression guard for the entity metadata.
@@ -42,5 +42,35 @@ describe('entity metadata', () => {
     expect(index).toBeDefined();
     expect(index!.isUnique).toBe(true);
     expect(index!.columns.map((c) => c.databaseName)).toEqual(columns);
+  });
+
+  /**
+   * The swipe id columns must be `uuid`, exactly like `users.id`.
+   *
+   * The live database was created outside the initial schema migration and
+   * kept `character varying` id columns, which the service papered over with
+   * explicit `::varchar` casts. That works for parameter comparisons but not
+   * for column-to-column comparisons — the feed's `NOT EXISTS` anti-joins
+   * compare `likes."likedUserId"` with `users.id` directly, which fails with
+   * "operator does not exist: character varying = uuid".
+   *
+   * migrations/1795760000000-AlignSwipeIdTypesToUuid.ts repairs the live
+   * database; this test makes sure the entity metadata agrees with it.
+   */
+  it.each([
+    [Like, ['userId', 'likedUserId']],
+    [Pass, ['userId', 'passedUserId']],
+    [Block, ['blockerId', 'blockedId']],
+    [DailyLike, ['userId']],
+    [Match, ['user1Id', 'user2Id', 'conversationId']],
+    [Boost, ['userId']],
+  ])('types the id columns of %s as uuid', (entity, columns) => {
+    const metadata = ds.getMetadata(entity as any);
+
+    for (const column of columns as string[]) {
+      const found = metadata.columns.find((c) => c.propertyName === column);
+      expect(found).toBeDefined();
+      expect(found!.type).toBe('uuid');
+    }
   });
 });

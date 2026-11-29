@@ -4,7 +4,7 @@ import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn, Index } from 
 @Index(['userId', 'activeAt'])
 export class Boost {
   @PrimaryGeneratedColumn('uuid') id: string;
-  @Column() userId: string;
+  @Column({ type: 'uuid' }) userId: string;
   @Column({ default: 30 }) durationMinutes: number;
   @Column({ type: 'timestamp', nullable: true }) expiresAt: Date;
   @Column({ default: true }) isActive: boolean;

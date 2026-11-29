@@ -77,10 +77,19 @@ const qbMock = (entities: any[] = []) => {
     where: Array<[string, any?]>;
     andWhere: Array<[string, any?]>;
     orderBy: Array<[string, string?]>;
+    addOrderBy: Array<[string, string?]>;
     innerJoin: any[][];
     addSelect: Array<[string, string?]>;
     setParameters: any[];
-  } = { where: [], andWhere: [], orderBy: [], innerJoin: [], addSelect: [], setParameters: [] };
+  } = {
+    where: [],
+    andWhere: [],
+    orderBy: [],
+    addOrderBy: [],
+    innerJoin: [],
+    addSelect: [],
+    setParameters: [],
+  };
 
   const qb: any = {
     calls,
@@ -94,6 +103,10 @@ const qbMock = (entities: any[] = []) => {
     }),
     orderBy: jest.fn((sql: string, dir?: string) => {
       calls.orderBy.push([sql, dir]);
+      return qb;
+    }),
+    addOrderBy: jest.fn((sql: string, dir?: string) => {
+      calls.addOrderBy.push([sql, dir]);
       return qb;
     }),
     innerJoin: jest.fn((...args: any[]) => {
@@ -641,6 +654,128 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       expect(profile?.distance).toBe('10-25 km');
       expect(profile).not.toHaveProperty('latitude');
       expect(profile).not.toHaveProperty('longitude');
+    });
+  });
+
+  describe('getFeed() — anti-joins instead of in-memory exclusion sets (audit B1 + B2)', () => {
+    let qb: ReturnType<typeof qbMock>;
+
+    const allSql = () =>
+      [
+        ...qb.calls.where.map(([sql]: [string, any?]) => sql),
+        ...qb.calls.andWhere.map(([sql]: [string, any?]) => sql),
+      ].join('\n');
+
+    const whereClause = (needle: string) =>
+      [...qb.calls.where, ...qb.calls.andWhere].find(([sql]: [string, any?]) =>
+        sql.includes(needle),
+      );
+
+    beforeEach(() => {
+      qb = qbMock([makeUser(TARGET_ID)]);
+      repos.User.createQueryBuilder = jest.fn(() => qb);
+      repos.Profile.findOne.mockResolvedValue(makeProfile(ACTOR_ID));
+      repos.Profile.find.mockResolvedValue([makeProfile(TARGET_ID)]);
+      repos.UserPreference.findOne.mockResolvedValue({
+        userId: ACTOR_ID,
+        ageMin: 18,
+        ageMax: 50,
+        maxDistanceKm: 50,
+        showMe: 'everyone',
+      });
+    });
+
+    it('never loads the exclusion sets into memory', async () => {
+      await service.getFeed(ACTOR_ID);
+
+      // The old implementation loaded every like, pass and block of the
+      // viewer with an unbounded find() and spliced them into a NOT IN list.
+      expect(repos.Like.find).not.toHaveBeenCalled();
+      expect(repos.Pass.find).not.toHaveBeenCalled();
+      expect(repos.Block.find).not.toHaveBeenCalled();
+      expect(allSql()).not.toContain('NOT IN');
+      expect(allSql()).not.toContain('excludeIds');
+    });
+
+    it('excludes liked, passed and blocked users with indexed NOT EXISTS probes', async () => {
+      await service.getFeed(ACTOR_ID);
+
+      const liked = whereClause('NOT EXISTS')!;
+      expect(liked).toBeDefined();
+
+      const sql = allSql();
+      // Likes the viewer already gave.
+      expect(sql).toContain(
+        'NOT EXISTS (SELECT 1 FROM "likes" l WHERE l."userId" = :selfId AND l."likedUserId" = u.id)',
+      );
+      // Users the viewer already passed.
+      expect(sql).toContain(
+        'NOT EXISTS (SELECT 1 FROM "passes" ps WHERE ps."userId" = :selfId AND ps."passedUserId" = u.id)',
+      );
+      // Users the viewer blocked.
+      expect(sql).toContain(
+        'NOT EXISTS (SELECT 1 FROM "blocks" b WHERE b."blockerId" = :selfId AND b."blockedId" = u.id)',
+      );
+      // Users who blocked the viewer.
+      expect(sql).toContain(
+        'NOT EXISTS (SELECT 1 FROM "blocks" b2 WHERE b2."blockedId" = :selfId AND b2."blockerId" = u.id)',
+      );
+      // The viewer is never their own candidate.
+      expect(sql).toContain('u.id <> :selfId');
+    });
+
+    it('never builds an IN list of user ids', async () => {
+      repos.UserPreference.findOne.mockResolvedValue({
+        userId: ACTOR_ID,
+        showMe: 'everyone',
+        showVerifiedOnly: true,
+        showProfilesWithPhotosOnly: true,
+        relationshipGoal: 'long_term',
+      });
+      repos.Subscription.findOne.mockResolvedValue({
+        userId: ACTOR_ID,
+        status: 'active',
+        plan: { name: 'gold', dailyLikes: 50, dailySuperLikes: 5 },
+      });
+
+      await service.getFeed(ACTOR_ID);
+
+      const sql = allSql();
+      // The three full-table loads are gone: verified, relationship goal and
+      // "has photos" are now predicates on the already-joined profile row.
+      expect(sql).not.toContain('IN (:');
+      expect(sql).toContain('p."verified" = :verified');
+      expect(sql).toContain('p."relationshipGoal" = :relationshipGoal');
+      expect(sql).toContain('EXISTS (SELECT 1 FROM "photos" ph WHERE ph."profileId" = p.id)');
+      // ...and the full-table loads themselves are never executed.
+      expect(repos.Profile.find).not.toHaveBeenCalledWith(
+        expect.objectContaining({ where: { verified: true } }),
+      );
+    });
+
+    it('orders the feed deterministically so pagination cannot repeat or skip users', async () => {
+      await service.getFeed(ACTOR_ID);
+
+      // Without an ORDER BY, LIMIT/OFFSET walked an arbitrary order.
+      expect(qb.calls.orderBy.length + qb.calls.addOrderBy.length).toBeGreaterThan(0);
+      const orders = [...qb.calls.orderBy, ...qb.calls.addOrderBy].map(([sql, dir]) => [
+        sql,
+        dir,
+      ]);
+      expect(orders.some(([sql, dir]) => sql.includes('dateOfBirth') && dir === 'DESC')).toBe(true);
+    });
+
+    it('scopes the boost lookup to the current page instead of scanning every boost', async () => {
+      repos.Boost.findOne.mockResolvedValue({ userId: ACTOR_ID, isActive: true });
+      repos.Boost.find.mockResolvedValue([{ userId: TARGET_ID }]);
+
+      await service.getFeed(ACTOR_ID);
+
+      const boostCall = repos.Boost.find.mock.calls[0]?.[0];
+      expect(boostCall?.where?.userId).toBeDefined();
+      // The old query filtered on isActive/expiresAt only — every active boost
+      // on the platform was loaded to test the membership of 20 ids.
+      expect(JSON.stringify(boostCall?.where)).toContain(TARGET_ID);
     });
   });
 });

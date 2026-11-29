@@ -260,7 +260,7 @@ Make `@OnEvent` handlers run via an outbox/queue (BullMQ + Redis, or at minimum 
 | 3 | ✅ **DONE** | 🔴 **P0 — this week** | Add block/existence/target-visibility checks to `like/pass/superlike` (C5) | 2h |
 | 4 | ✅ **DONE** | 🔴 **P0 — this week** | Canonical match upsert + partial unique index + transaction (§4.2); atomic daily counters (§4.3) | 3h |
 | 5 | ✅ **DONE** | 🟠 **P1** | PostGIS migration + `ST_DWithin` distance filter in `getFeed` — fixes C3 + B5 together (§4.4). Verify/enable `postgis` extension first (passport query already assumes it) | 4h |
-| 6 | ⬜ TODO | 🟠 **P1** | Replace in-memory exclusion arrays & `IN(allIds)` with `NOT EXISTS`/`EXISTS` anti-joins (§4.5); add missing indexes | 4h |
+| 6 | ✅ **DONE** | 🟠 **P1** | Replace in-memory exclusion arrays & `IN(allIds)` with `NOT EXISTS`/`EXISTS` anti-joins (§4.5); add missing indexes | 4h |
 | 7 | ⬜ TODO | 🟠 **P1** | Redis deck cache with stale-queue invalidation on block/delete/match (§4.8) | 2–3d |
 | 8 | ⬜ TODO | 🟡 **P2** | Move compatibility scoring + Elo off the request path; async side effects via queue (§4.9) | 2d |
 | 9 | ⬜ TODO | 🟡 **P2** | Two-way preference filtering (§4.6); DTO validation on all mutating endpoints (S2) | 2d |
@@ -378,5 +378,53 @@ This was invisible to the API smoke tests because **React Native does not enforc
 - Local build after the fix: preflight → **204** with `Access-Control-Allow-Origin: https://ojchat.vercel.app` and `Authorization` allowed; a disallowed origin gets **no** ACAO header and no 500; anonymous calls to protected routes are still rejected (401); the full `login → GET /admin/users` flow returns 7 users with CORS headers present.
 - Added `backend/scripts/verify-admin-web.ts` (`npm run verify:admin-web`) — a deployment check that replays the browser sequence against any target (`API_BASE`, `ADMIN_WEB_ORIGIN`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`). It **currently reports the live deployment as still failing**, because the backend has not been rebuilt/redeployed yet; it goes green once that happens.
 - 7 new regression tests (`main.spec.ts` asserts the CORS-before-auth ordering statically; `auth.middleware.spec.ts` and `jwt-auth.guard` cover the `OPTIONS` pass-through).
+
+**Fix #6 — Feed anti-joins, and the schema drift that blocked them (B1 + B2 + B5)**
+
+*The live database was inspected first, and the rewrite could not even be written until a deeper problem was found.*
+
+**The schema drift.** `users.id` is a `uuid`, and the initial schema migration (`1724000000000`) declares every user id column as `uuid`. But the live database predates that migration and was created outside it — `CREATE TABLE IF NOT EXISTS` silently skipped the existing tables — so the swipe tables kept `character varying` id columns:
+
+| table | columns | intended | live (before) |
+|---|---|---|---|
+| `likes` | `userId`, `likedUserId` | uuid | varchar |
+| `passes` | `userId`, `passedUserId` | uuid | varchar |
+| `blocks` | `blockerId`, `blockedId` | uuid | varchar |
+| `matches` | `user1Id`, `user2Id`, `conversationId` | uuid | varchar |
+| `daily_likes` | `userId` | uuid | varchar |
+| `boosts` | `userId` | uuid | varchar |
+
+The drift was papered over with explicit `::varchar` casts in the service SQL. That works for *parameter* comparisons, but not for **column-to-column** comparisons — which is exactly what an anti-join needs (`l."likedUserId" = u.id`):
+
+```
+operator does not exist: character varying = uuid
+```
+
+This is the same error class already fixed for `profiles."userId"` (`1795720000000-FixProfilesUserIdType`).
+
+**Migration `1795760000000-AlignSwipeIdTypesToUuid`** (applied to the live DB) aligns those 11 columns with `users.id`:
+- every existing value was verified to be a valid uuid first, and the migration **re-checks inside the database and aborts** rather than corrupting data if that is ever no longer true;
+- `IDX_matches_canonical` is an **expression** index on `LEAST("user1Id","user2Id")`, and Postgres re-validates index expressions while the columns are being retyped — `LEAST(uuid, character varying)` is not a valid expression — so the index is dropped before the retype and recreated afterwards;
+- **verified after the migration:** all 11 columns report `uuid`, the canonical index is restored, and a duplicate match in the *reversed* order is still rejected by it;
+- the entity decorators were updated to `@Column({ type: 'uuid' })` so the metadata matches the database, and the `::varchar` casts were removed from the service SQL (an explicit varchar cast cannot be assigned to a uuid column).
+
+**Migration `1795750000000-FeedAntiJoinIndexes`** (applied to the live DB) adds the one index that was genuinely missing. `IDX_users_feed` is `(status, gender, dateOfBirth) WHERE status='active' AND "incognitoMode"=false` — perfect when the viewer filters by gender, but when `showMe = 'everyone'` (the default) `gender` is unconstrained, so `dateOfBirth` can no longer serve as an index range. `IDX_users_feed_dob` on `("dateOfBirth")` with the same partial predicate covers that path. Every other index the anti-joins need was already present and was verified on the live database (`IDX_likes_user_liked`, `IDX_passes_user_passed`, `IDX_blocks_users`, `IDX_blocks_blocked`, `IDX_photos_profile`, `UQ(profiles.userId)`).
+
+**Service (`getFeed`)** — the unbounded loads are gone:
+- **B1** — the four unbounded `find()` calls (every like, pass and block of the viewer, no `take`) and the `NOT IN (:...excludeIds)` list are replaced by four correlated `NOT EXISTS` anti-joins, each satisfiable with a single index lookup. The two block directions are **separate** probes on purpose: one `OR`-condition would force a `BitmapOr` over both indexes and is far less predictable. The AI candidate generator (`ai/candidate.generator.ts`) got the same treatment — and it had a latent bug on top: the exclusion was applied in JS *after* the `LIMIT`, so the page could come back short even when plenty of eligible candidates existed.
+- **B2** — the three full-table loads are gone: "verified only", "relationship goal" and "has photos" are now predicates on the already-joined profile row (`p."verified" = …`, `p."relationshipGoal" = …`) and an indexed `EXISTS` against the candidate's own profile (`EXISTS (SELECT 1 FROM "photos" ph WHERE ph."profileId" = p.id)`). The old code had to special-case an empty list with `1 = 0` because `IN ()` is invalid SQL.
+- the boost lookup was scanning **every active boost on the platform** on every feed request purely to test the membership of 20 ids — it is now scoped to the page.
+
+**A latent pagination bug found and fixed along the way.** The feed had **no `ORDER BY` at all** unless passport mode was on, so `LIMIT`/`OFFSET` walked an arbitrary order: the same user could appear on two pages or on none, and a refresh reshuffled the deck. The feed now orders by `dateOfBirth DESC` (served straight from `IDX_users_feed_dob`, so no extra sort), with `dateOfBirth DESC` as a tiebreaker in passport mode so equal-distance rows keep a stable order.
+
+*(Implementation note: `orderBy()` takes an `alias.property` path, not a raw SQL fragment — `u."dateOfBirth"` is looked up as a property literally named `"dateOfBirth"` and fails with "Cannot read properties of undefined". The correct form is `u.dateOfBirth`.)*
+
+**Verified against the live database:**
+- **the rewrite is behaviour-preserving** — the old `NOT IN` query and the new anti-join query were run side by side for every active viewer across 6 filter combinations (no gender / male / female × no radius / 50 km radius): **42 query pairs, identical result sets**;
+- `EXPLAIN` of the new query shows `Bitmap Index Scan on "IDX_profiles_location_gist"` for the radius and `Index Only Scan using "IDX_blocks_users"` with `Index Cond: (blockerId = $1 AND blockedId = u.id)` for the block probes;
+- end-to-end against a booted app: the feed returns **200** with candidates, no raw coordinates and a coarse distance bucket; **page 2 never repeats page 1**, and repeating page 1 returns exactly the same candidates;
+- the passport-ordering and gender-filter paths (the branches that were live 500s before fix #5) both return **200**.
+
+**Tests:** 6 new in `matching.service.spec.ts` (the exclusion sets are never loaded into memory, the four anti-joins are present, no `IN (:…)` list is ever built, the feed has a deterministic order, the boost lookup is page-scoped) and 6 new in `entities-metadata.spec.ts` (the id columns of `Like`/`Pass`/`Block`/`DailyLike`/`Match`/`Boost` are typed `uuid`, so the drift cannot come back). Suite: **101 tests, 11 suites, all green**; typecheck and build clean.
 
 **Bottom line:** fix #1 before anything else — as it stands, any anonymous caller can act as any user. Then privacy redaction (#2), then the match/limit races (#4), then the geospatial + query rework (#5–6) before scaling past a few thousand users. The scoring/caching layers (#7–8) are what turn this from "correct" into "fast at 10k concurrent swipers."

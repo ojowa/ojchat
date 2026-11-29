@@ -5,9 +5,6 @@ import {
   User,
   Profile,
   UserPreference,
-  Like,
-  Pass,
-  Block,
   Photo,
   ProfileInterest,
   Interest,
@@ -35,9 +32,6 @@ export class CandidateGenerator {
     @InjectRepository(User) private userRepo: Repository<User>,
     @InjectRepository(Profile) private profileRepo: Repository<Profile>,
     @InjectRepository(UserPreference) private prefRepo: Repository<UserPreference>,
-    @InjectRepository(Like) private likeRepo: Repository<Like>,
-    @InjectRepository(Pass) private passRepo: Repository<Pass>,
-    @InjectRepository(Block) private blockRepo: Repository<Block>,
     @InjectRepository(Photo) private photoRepo: Repository<Photo>,
     @InjectRepository(ProfileInterest) private profileInterestRepo: Repository<ProfileInterest>,
     @InjectRepository(Interest) private interestRepo: Repository<Interest>,
@@ -51,30 +45,15 @@ export class CandidateGenerator {
     const userLat = userProfile?.latitude;
     const userLon = userProfile?.longitude;
 
-    // C4: Bounded queries — cap at 10000 to prevent memory issues for active users
-    const [likedIds, passedIds, blockedByMeIds, blockedMeIds] = await Promise.all([
-      this.likeRepo
-        .find({ where: { userId }, select: ['likedUserId'], take: 10000 })
-        .then((likes) => likes.map((l) => l.likedUserId)),
-      this.passRepo
-        .find({ where: { userId }, select: ['passedUserId'], take: 10000 })
-        .then((passes) => passes.map((p) => p.passedUserId)),
-      this.blockRepo
-        .find({ where: { blockerId: userId }, select: ['blockedId'], take: 10000 })
-        .then((blocks) => blocks.map((b) => b.blockedId)),
-      this.blockRepo
-        .find({ where: { blockedId: userId }, select: ['blockerId'], take: 10000 })
-        .then((blocks) => blocks.map((b) => b.blockerId)),
-    ]);
-
-    const excludeIds = new Set([
-      userId,
-      ...likedIds,
-      ...passedIds,
-      ...blockedByMeIds,
-      ...blockedMeIds,
-    ]);
-
+    // ---------------------------------------------------------------------
+    // Exclusion sets (audit B1 + B2)
+    //
+    // These used to be four unbounded queries (`take: 10000` is a cap, not a
+    // bound) whose results were filtered in JS *after* the LIMIT had already
+    // been applied — so the page could come back short even when plenty of
+    // eligible candidates existed. They are now indexed NOT EXISTS anti-
+    // joins, so the database excludes them before the limit is taken.
+    // ---------------------------------------------------------------------
     const genderFilter = this.resolveGenderFilter(prefs.showMe);
 
     // C2: Replace innerJoin with subquery since Profile.userId is a plain column, not a relation
@@ -85,19 +64,37 @@ export class CandidateGenerator {
       .andWhere('p."userId" IN (SELECT u.id FROM users u WHERE u.status = :status)', {
         status: 'active',
       })
-      .andWhere(prefs.showVerifiedOnly ? 'p."verified" = true' : '1=1')
       .andWhere(
-        prefs.showProfilesWithPhotosOnly ? 'p.id IN (SELECT ph."profileId" FROM photos ph)' : '1=1',
+        'NOT EXISTS (SELECT 1 FROM "likes" l WHERE l."userId" = :userId AND l."likedUserId" = p."userId")',
+        { userId },
+      )
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM "passes" ps WHERE ps."userId" = :userId AND ps."passedUserId" = p."userId")',
+        { userId },
+      )
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM "blocks" b WHERE b."blockerId" = :userId AND b."blockedId" = p."userId")',
+        { userId },
+      )
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM "blocks" b2 WHERE b2."blockedId" = :userId AND b2."blockerId" = p."userId")',
+        { userId },
+      )
+      .andWhere(prefs.showVerifiedOnly ? 'p."verified" = true' : '1=1')
+      // An indexed EXISTS on the candidate's own profile instead of a full
+      // scan of the photos table.
+      .andWhere(
+        prefs.showProfilesWithPhotosOnly
+          ? 'EXISTS (SELECT 1 FROM "photos" ph WHERE ph."profileId" = p.id)'
+          : '1=1',
       )
       .andWhere(genderFilter ? 'p.gender = :gender' : '1=1', { gender: genderFilter })
       .orderBy('p."completionPercentage"', 'DESC')
       .take(limit * 2)
       .getMany();
 
-    const filtered = candidates.filter((c) => !excludeIds.has(c.userId));
-
     // M2: Fix falsy zero — use != null instead of && (which treats 0 as falsy)
-    const withDistance = filtered
+    const withDistance = candidates
       .filter((c) => c.dateOfBirth != null) // M3: Reject candidates without DOB
       .map((c) => ({
         ...c,

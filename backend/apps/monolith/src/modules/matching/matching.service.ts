@@ -185,15 +185,19 @@ export class MatchingService {
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
 
-    const likedIds = (await this.likeRepo.find({ where: { userId } })).map((l) => l.likedUserId);
-    const passedIds = (await this.passRepo.find({ where: { userId } })).map((p) => p.passedUserId);
-    const blockedByMe = (await this.blockRepo.find({ where: { blockerId: userId } })).map(
-      (b) => b.blockedId,
-    );
-    const blockedMe = (await this.blockRepo.find({ where: { blockedId: userId } })).map(
-      (b) => b.blockerId,
-    );
-    const excludeIds = [userId, ...likedIds, ...passedIds, ...blockedByMe, ...blockedMe];
+    // ---------------------------------------------------------------------
+    // Exclusion sets (audit B1 + B2)
+    //
+    // These used to be materialised in Node: every like, every pass and
+    // every block of the requesting user was loaded with an unbounded
+    // `find()` (no `take`) and spliced into a `NOT IN (:...excludeIds)`
+    // list. A user with 5,000 swipes produced a 5,000-parameter query — and
+    // a full array materialisation — on every feed page and every refresh.
+    //
+    // They are now anti-joins: the planner evaluates them as indexed
+    // `NOT EXISTS` probes inside the database, so nothing unbounded is ever
+    // loaded into memory or sent over the wire.
+    // ---------------------------------------------------------------------
 
     const pref = await this.prefRepo.findOne({ where: { userId } });
     const ageMin = pref?.ageMin ?? 18;
@@ -235,7 +239,35 @@ export class MatchingService {
       // photos and interests), so join it up front instead of loading users
       // first and discarding them in JS.
       .innerJoin(Profile, 'p', 'p."userId" = u.id AND p."isActive" = true')
-      .where('u.id NOT IN (:...excludeIds)', { excludeIds })
+      .where('u.id <> :selfId', { selfId: userId })
+      // Anti-joins instead of `NOT IN (:...excludeIds)` (audit B1).
+      //
+      // Each probe is a correlated NOT EXISTS that the planner can satisfy
+      // with a single index lookup:
+      //   likes  → IDX_likes_user_liked  (userId, likedUserId)
+      //   passes → IDX_passes_user_passed (userId, passedUserId)
+      //   blocks → IDX_blocks_users (blockerId, blockedId) and
+      //            IDX_blocks_blocked (blockedId)
+      //
+      // The two block directions are separate NOT EXISTS probes on purpose:
+      // one OR-condition would force a BitmapOr over both indexes and is
+      // much less predictable than two single-index lookups.
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM "likes" l WHERE l."userId" = :selfId AND l."likedUserId" = u.id)',
+        { selfId: userId },
+      )
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM "passes" ps WHERE ps."userId" = :selfId AND ps."passedUserId" = u.id)',
+        { selfId: userId },
+      )
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM "blocks" b WHERE b."blockerId" = :selfId AND b."blockedId" = u.id)',
+        { selfId: userId },
+      )
+      .andWhere(
+        'NOT EXISTS (SELECT 1 FROM "blocks" b2 WHERE b2."blockedId" = :selfId AND b2."blockerId" = u.id)',
+        { selfId: userId },
+      )
       .andWhere('u.status = :status', { status: 'active' })
       .andWhere('u.dateOfBirth <= :maxDob', { maxDob: maxDobStr })
       .andWhere('u.dateOfBirth >= :minDob', { minDob: minDobStr })
@@ -268,43 +300,25 @@ export class MatchingService {
     const isPremium = !!sub && sub.plan?.name !== 'free';
 
     if (pref?.showVerifiedOnly && isPremium) {
-      const verifiedUserIds = (
-        await this.profileRepo.find({ where: { verified: true }, select: ['userId'] })
-      ).map((p) => p.userId);
-      if (verifiedUserIds.length > 0) {
-        qb = qb.andWhere('u.id IN (:...verifiedIds)', { verifiedIds: verifiedUserIds });
-      } else {
-        qb = qb.andWhere('1 = 0');
-      }
+      // `p` is already joined on profiles.userId, so this is a predicate on a
+      // row the query already has. It used to load EVERY verified profile's
+      // userId into memory and send it as an IN(...) list — a full-table
+      // scan and a list that grows with the platform (audit B2).
+      qb = qb.andWhere('p."verified" = :verified', { verified: true });
     }
 
     if (pref?.relationshipGoal && pref.relationshipGoal !== 'any' && isPremium) {
-      const rgUserIds = (
-        await this.profileRepo.find({
-          where: { relationshipGoal: pref.relationshipGoal },
-          select: ['userId'],
-        })
-      ).map((p) => p.userId);
-      if (rgUserIds.length > 0) {
-        qb = qb.andWhere('u.id IN (:...rgIds)', { rgIds: rgUserIds });
-      } else {
-        qb = qb.andWhere('1 = 0');
-      }
+      // Same as above: the relationship goal lives on the joined profile row,
+      // so there is no need to materialise every matching profile id.
+      qb = qb.andWhere('p."relationshipGoal" = :relationshipGoal', {
+        relationshipGoal: pref.relationshipGoal,
+      });
     }
 
     if (pref?.showProfilesWithPhotosOnly && isPremium) {
-      const photoUserIds = (
-        await this.photoRepo
-          .createQueryBuilder('p')
-          .innerJoin('p.profile', 'prof')
-          .select('prof.userId')
-          .getRawMany()
-      ).map((r: any) => r.userId);
-      if (photoUserIds.length > 0) {
-        qb = qb.andWhere('u.id IN (:...photoUserIds)', { photoUserIds });
-      } else {
-        qb = qb.andWhere('1 = 0');
-      }
+      // An indexed EXISTS against the candidate's own profile instead of a
+      // full scan of the photos table (IDX_photos_profile on photos.profileId).
+      qb = qb.andWhere('EXISTS (SELECT 1 FROM "photos" ph WHERE ph."profileId" = p.id)');
     }
 
     if (pref?.passportEnabled && pref.passportLatitude != null && pref.passportLongitude != null) {
@@ -324,11 +338,26 @@ export class MatchingService {
           )`,
           'passport_distance',
         )
-        .orderBy('passport_distance', 'ASC');
+        .orderBy('passport_distance', 'ASC')
+        // Tiebreaker so rows at the same distance still have a stable order
+        // and pagination cannot repeat or skip a candidate.
+        .addOrderBy('u.dateOfBirth', 'DESC');
       qb.setParameters({
         passportLng: Number(pref.passportLongitude),
         passportLat: Number(pref.passportLatitude),
       });
+    } else {
+      // The feed had NO ORDER BY at all unless passport mode was on, so
+      // LIMIT/OFFSET pagination walked an arbitrary order: the same user
+      // could show up on two pages, or on none, and a refresh reshuffled the
+      // deck. Ordering by dateOfBirth DESC makes the pagination deterministic
+      // and is served straight from IDX_users_feed_dob (or IDX_users_feed when
+      // a gender filter is present), so it costs no extra sort.
+      //
+      // NB: orderBy() takes an alias.property path, not a raw SQL fragment —
+      // `u."dateOfBirth"` is looked up as a property named `"dateOfBirth"`
+      // and blows up with "Cannot read properties of undefined".
+      qb = qb.orderBy('u.dateOfBirth', 'DESC');
     }
 
     const activeBoost = await this.boostRepo.findOne({
@@ -341,14 +370,22 @@ export class MatchingService {
       .getMany();
 
     const userIds = users.map((u) => u.id);
-    const boostedUserIds = activeBoost
-      ? (
-          await this.boostRepo.find({
-            where: { isActive: true, expiresAt: MoreThan(new Date()) },
-            select: ['userId'],
-          })
-        ).map((b) => b.userId)
-      : [];
+    // Only users on THIS page can be reordered by a boost, so the lookup is
+    // scoped to them. It used to scan every active boost in the whole table
+    // on every feed request, purely to test membership of 20 ids.
+    const boostedUserIds =
+      activeBoost && userIds.length > 0
+        ? (
+            await this.boostRepo.find({
+              where: {
+                userId: In(userIds),
+                isActive: true,
+                expiresAt: MoreThan(new Date()),
+              },
+              select: ['userId'],
+            })
+          ).map((b) => b.userId)
+        : [];
 
     const sortedUserIds = [...userIds].sort((a, b) => {
       const aBoosted = boostedUserIds.includes(a) ? 1 : 0;
@@ -552,7 +589,7 @@ export class MatchingService {
 
     const rows = await manager.query(
       `INSERT INTO "daily_likes" ("userId", date, "likesGiven", "superLikesGiven")
-       SELECT $1::varchar, $2::date, $3::int, $4::int
+       SELECT $1::uuid, $2::date, $3::int, $4::int
        WHERE $3::int <= $5::int AND $4::int <= $6::int
        ON CONFLICT ("userId", date) DO UPDATE
          SET "likesGiven" = "daily_likes"."likesGiven" + EXCLUDED."likesGiven",
@@ -607,9 +644,9 @@ export class MatchingService {
 
     const rows = await manager.query(
       `INSERT INTO "matches" ("user1Id", "user2Id", "matchedAt", "isActive", "matchedVia")
-       SELECT $1::varchar, $2::varchar, NOW(), true, 'like'
-       WHERE EXISTS (SELECT 1 FROM "likes" WHERE "userId" = $2::varchar AND "likedUserId" = $1::varchar)
-         AND EXISTS (SELECT 1 FROM "likes" WHERE "userId" = $1::varchar AND "likedUserId" = $2::varchar)
+       SELECT $1::uuid, $2::uuid, NOW(), true, 'like'
+       WHERE EXISTS (SELECT 1 FROM "likes" WHERE "userId" = $2::uuid AND "likedUserId" = $1::uuid)
+         AND EXISTS (SELECT 1 FROM "likes" WHERE "userId" = $1::uuid AND "likedUserId" = $2::uuid)
        ON CONFLICT DO NOTHING
        RETURNING "id", "conversationId"`,
       [user1Id, user2Id],
@@ -639,7 +676,7 @@ export class MatchingService {
         await this.consumeSwipeQuota(manager, likerId, 'like', planInfo);
         await manager.query(
           `INSERT INTO "likes" ("userId", "likedUserId", "isSuperLike", "createdAt")
-           VALUES ($1::varchar, $2::varchar, false, NOW())
+           VALUES ($1::uuid, $2::uuid, false, NOW())
            ON CONFLICT DO NOTHING`,
           [likerId, likedId],
         );
@@ -705,7 +742,7 @@ export class MatchingService {
     await this.dataSource.transaction(async (manager) => {
       await manager.query(
         `INSERT INTO "passes" ("userId", "passedUserId", "createdAt")
-         VALUES ($1::varchar, $2::varchar, NOW())
+         VALUES ($1::uuid, $2::uuid, NOW())
          ON CONFLICT DO NOTHING`,
         [passerId, passedId],
       );
@@ -747,7 +784,7 @@ export class MatchingService {
         await this.consumeSwipeQuota(manager, likerId, 'superlike', planInfo);
         await manager.query(
           `INSERT INTO "likes" ("userId", "likedUserId", "isSuperLike", "createdAt")
-           VALUES ($1::varchar, $2::varchar, true, NOW())
+           VALUES ($1::uuid, $2::uuid, true, NOW())
            ON CONFLICT DO NOTHING`,
           [likerId, likedId],
         );

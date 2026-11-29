@@ -8,9 +8,9 @@ import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeor
 // matches were created.
 export class Match {
   @PrimaryGeneratedColumn('uuid') id: string;
-  @Column() user1Id: string;
-  @Column() user2Id: string;
-  @Column({ nullable: true }) conversationId: string;
+  @Column({ type: 'uuid' }) user1Id: string;
+  @Column({ type: 'uuid' }) user2Id: string;
+  @Column({ type: 'uuid', nullable: true }) conversationId: string | null;
   @CreateDateColumn() matchedAt: Date;
   @Column({ default: true }) isActive: boolean;
   @Column({ default: 'like' }) matchedVia: string;
