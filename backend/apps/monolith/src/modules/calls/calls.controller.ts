@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Body, Param, Query, Headers } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { CallsService } from './calls.service';
+import { CallStartDto, CallEndDto } from './dto';
 
 @ApiTags('Calls')
 @ApiBearerAuth()
@@ -10,7 +11,7 @@ export class CallsController {
 
   @Post('start')
   @ApiOperation({ summary: 'Start call' })
-  start(@Headers('x-user-id') userId: string, @Body() body: any) {
+  start(@Headers('x-user-id') userId: string, @Body() body: CallStartDto) {
     return this.callsService.startCall(userId, body);
   }
 
@@ -22,13 +23,13 @@ export class CallsController {
 
   @Post(':callId/reject')
   @ApiOperation({ summary: 'Reject call' })
-  reject(@Headers('x-user-id') userId: string, @Param('callId') callId: string, @Body() body: any) {
+  reject(@Headers('x-user-id') userId: string, @Param('callId') callId: string, @Body() body: CallEndDto) {
     return this.callsService.rejectCall(callId, userId, body.reason);
   }
 
   @Post(':callId/end')
   @ApiOperation({ summary: 'End call' })
-  end(@Headers('x-user-id') userId: string, @Param('callId') callId: string, @Body() body: any) {
+  end(@Headers('x-user-id') userId: string, @Param('callId') callId: string, @Body() body: CallEndDto) {
     return this.callsService.endCall(callId, userId, body.reason);
   }
 

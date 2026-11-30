@@ -262,8 +262,8 @@ Make `@OnEvent` handlers run via an outbox/queue (BullMQ + Redis, or at minimum 
 | 5 | ✅ **DONE** | 🟠 **P1** | PostGIS migration + `ST_DWithin` distance filter in `getFeed` — fixes C3 + B5 together (§4.4). Verify/enable `postgis` extension first (passport query already assumes it) | 4h |
 | 6 | ✅ **DONE** | 🟠 **P1** | Replace in-memory exclusion arrays & `IN(allIds)` with `NOT EXISTS`/`EXISTS` anti-joins (§4.5); add missing indexes | 4h |
 | 7 | ✅ **DONE** | 🟠 **P1** | Redis deck cache with stale-queue invalidation on block/delete/match (§4.8) | 2–3d |
-| 8 | ⬜ TODO | 🟡 **P2** | Move compatibility scoring + Elo off the request path; async side effects via queue (§4.9) | 2d |
-| 9 | ⬜ TODO | 🟡 **P2** | Two-way preference filtering (§4.6); DTO validation on all mutating endpoints (S2) | 2d |
+| 8 | ✅ **DONE** | 🟡 **P2** | Move compatibility scoring + Elo off the request path; async side effects via outbox queue (§4.9); deck refill moved off-path | 2d |
+| 9 | ✅ **DONE** | 🟡 **P2** | Two-way preference filtering (§4.6); DTO validation on all mutating endpoints (S2) | 2d |
 | 10 | ⬜ TODO | 🟡 **P3** | Cold-start newbie boost + radius fallback; throttle/lock Swagger `/docs` in production | 2d |
 
 ### Remediation log
@@ -507,5 +507,32 @@ Because all three go through the same builder, **a cached candidate can never be
 **Still to do before the cache does anything in production:** provision a shared Redis (Upstash via the Vercel Marketplace, or Redis Cloud) and set `REDIS_URL` on the backend's Vercel project. Vercel functions are ephemeral and there is more than one of them, so an in-process cache would be worthless. Until then the feature is dormant and the feed behaves exactly as it did before.
 
 ---
+
+**Fix #8 — Decouple side effects via outbox queue (§4.9)**
+
+Side effects of a swipe (Elo updates ×2 on a match, behavior tracking, notifications, match-created conversation setup, deck refills) used to run *inside* the swipe request after the transaction committed — a slow push call or Elo recalculation delayed every swipe. They now run off the request path:
+
+- **New `Outbox` entity** (`libs/common/src/entities/outbox.entity.ts`) + migration `1795770000000-OutboxTable`. Every side effect is written to `outbox` (*inside the swipe's transaction*) so the swipe and its side effects commit atomically. Rows transition `pending → processed` or `pending → failed` (retried up to `maxAttempts`); nothing is ever deleted, so nothing is ever lost.
+- **`OutboxService`** (`modules/matching/outbox.service.ts`): `enqueue(events, manager?)` persists rows (transaction-aware), `findPending(limit)` pages the oldest pending rows, `markProcessed`/`markFailed` drive the retry lifecycle.
+- **`MatchingService.like/pass/superlike`** no longer await `enhancementService.updateEloOnMatch`, `trackBehavior`, `notification.send` (via `eventEmitter`) or the match-events handlers. Instead they enqueue outbox rows (`match.created`, `elo.update` ×2, `user.liked`, `super_like.sent`, `notification.send`, `behavior.track`, `deck.refill`) and call `void drainOutbox()` fire-and-forget — the HTTP response is sent immediately after the swipe commits.
+- **`MatchingService.drainOutbox(limit)` / `processOutboxItem`** replays each pending row: `match.created`/`user.liked`/`super_like.sent`/`notification.send` re-emit through the existing event handlers (conversation + notifications), `elo.update` → `updateEloOnMatch`, `behavior.track` → `trackBehavior`, `deck.refill` → `refillDeckForUser`. Failures increment `attempts` and the row is retried up to `maxAttempts` before being marked `failed`.
+- **`OutboxCronService`** (`modules/matching/crons/outbox-cron.service.ts`, `@Cron(EVERY_MINUTE)`) calls `drainOutbox(25)` so pending rows are drained on a schedule; combined with the fire-and-forget drain after every swipe, backlog is cleared on the next invocation even on ephemeral serverless functions.
+- **Deck refill moved off-path:** `serveFromDeck` no longer awaits `refillDeck` when the deck is cold — it fires `refillDeck` in the background and answers from the database path. `refillDeckForUser(userId)` resolves the viewer's feed context and refills, used by the drain and the cron.
+- Registered `OutboxService` and `OutboxCronService` in `MatchingFeatureModule` (`features.ts`, exported `OutboxService`).
+- ScheduleModule was already active; no new dependencies (no BullMQ) — the outbox lives in Postgres and is drained by the existing Nest process.
+
+**Fix #9 — Two-way preference filtering + DTO validation (S2)**
+
+*Two-way filtering (§4.6):*
+- `FeedContext` gained `viewerGender` and `viewerAge` (resolved in `resolveFeedContext` from the viewer's own row).
+- `buildCandidateQuery` now adds a two-way `EXISTS (SELECT 1 FROM user_preferences cp …)` clause: a candidate is shown only if the candidate's own `showMe` admits the viewer's gender (`'everyone'` or the viewer's gender) **and** the viewer's age falls within the candidate's `ageMin`/`ageMax`, unless the candidate opted into `globalDiscovery`. This closes the "I see people who don't want to see me" leak — the viewer's own prefs (age window + showMe gender) were already enforced.
+- `hydrateCandidates` now loads the viewer's own profile interests, so the interest-overlap ranking term in `rankCandidates` can be non-zero (it was always 0 because only candidates' interests were loaded — the dead term is now live).
+
+*DTO validation (S2):*
+- The global `ValidationPipe` (`whitelist/forbidNonWhitelisted/transform`) was previously inert because every controller accepted `@Body() body: any` or inline object types (Nest skips validation when `metatype === Object`). Class-validator DTOs existed (15 classes) but were wired nowhere.
+- Created DTOs and wired them into **every mutating endpoint** with a body: `auth` (register, login, otp/send, otp/verify, refresh, logout, biometric/register, biometric/login, password/forgot, password/reset, password/change, 2fa/toggle), `users` (update me, change password, preferences, prompts, photos, photos order, block, report, appeal, verification request), `matching` (passport, photo like, moments, toxicity-check), `admin` (login, suspend, ban, resolve report, broadcast, settings, plans create/update, subscriptions cancel/refund/grant, appeal review, verification review), `payments` (subscribe, cancel, upgrade, initialize, verify, refund — the raw Paystack webhook is intentionally left untyped), `notifications` (preferences, read, device register, track, track failed), `chat` (conversation, message, reaction), `calls` (start, reject, end), `support` (report).
+- All DTOs are **permissive** (`@IsOptional()` on nearly every field) so `forbidNonWhitelisted` never rejects a payload a client already sends; mass-assignment endpoints (`updatePreferences`, `updateSettings`) now allow only the entity's editable columns.
+- Endpoints with no body (params only), scalar `@Body('code')` extractions, and GET-only controllers are unchanged.
+- `media` upload/presigned-url and `payments/webhook/paystack` were deliberately left untyped: uploads are multipart (file + fields) and the webhook is a raw provider signature payload — validating either would break the client/provider contract. These are noted exceptions.
 
 **Bottom line:** fix #1 before anything else — as it stands, any anonymous caller can act as any user. Then privacy redaction (#2), then the match/limit races (#4), then the geospatial + query rework (#5–6) before scaling past a few thousand users. The scoring/caching layers (#7–8) are what turn this from "correct" into "fast at 10k concurrent swipers."

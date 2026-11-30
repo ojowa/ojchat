@@ -46,6 +46,7 @@ import { EloScore } from './elo-score.entity';
 import { PhotoAnalytic } from './photo-analytic.entity';
 import { ConversationSignal } from './conversation-signal.entity';
 import { DailyStreak } from './daily-streak.entity';
+import { Outbox } from './outbox.entity';
 
 export { User, UserRole, UserStatus } from './user.entity';
 export { Session } from './session.entity';
@@ -95,6 +96,7 @@ export { EloScore } from './elo-score.entity';
 export { PhotoAnalytic } from './photo-analytic.entity';
 export { ConversationSignal } from './conversation-signal.entity';
 export { DailyStreak } from './daily-streak.entity';
+export { Outbox } from './outbox.entity';
 
 export const allEntities = [
   User,
@@ -145,4 +147,5 @@ export const allEntities = [
   PhotoAnalytic,
   ConversationSignal,
   DailyStreak,
+  Outbox,
 ];

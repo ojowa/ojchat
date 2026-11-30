@@ -1,4 +1,10 @@
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  ForbiddenException,
+  Logger,
+} from '@nestjs/common';
 import { InjectRepository, InjectDataSource } from '@nestjs/typeorm';
 import { Repository, In, MoreThan, LessThan, IsNull, DataSource, EntityManager } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -22,8 +28,10 @@ import {
   Plan,
   Subscription,
   Notification,
+  Outbox,
   UserStatus,
 } from '@app/common/entities';
+import { OutboxService } from './outbox.service';
 import {
   redactProfile,
   redactUserSummary,
@@ -67,6 +75,10 @@ export interface FeedContext {
   userId: string;
   pref: UserPreference | null;
   myProfile: Profile | null;
+  /** Viewer's gender, for two-way preference filtering (§4.6). */
+  viewerGender: string | null;
+  /** Viewer's age in years, for two-way preference filtering (§4.6). */
+  viewerAge: number | null;
   distanceOrigin: { lat: number; lng: number } | null;
   radiusKm: number;
   applyDistanceFilter: boolean;
@@ -86,6 +98,8 @@ export interface FeedCandidate {
 
 @Injectable()
 export class MatchingService {
+  private readonly logger = new Logger(MatchingService.name);
+
   constructor(
     @InjectRepository(User) private userRepo: Repository<User>,
     @InjectRepository(Profile) private profileRepo: Repository<Profile>,
@@ -108,6 +122,7 @@ export class MatchingService {
     @InjectRepository(Notification) private notifRepo: Repository<Notification>,
     @InjectDataSource() private dataSource: DataSource,
     private readonly eventEmitter: EventEmitter2,
+    private readonly outboxService: OutboxService,
     private readonly matchmakingEngine: MatchmakingEngine,
     private readonly compatibilityEngine: CompatibilityEngine,
     private readonly scamDetector: ScamDetector,
@@ -273,6 +288,17 @@ export class MatchingService {
     // ---------------------------------------------------------------------
     const myProfile = await this.profileRepo.findOne({ where: { userId } });
 
+    // Viewer's own gender and age, needed for two-way preference filtering
+    // (§4.6): a candidate's discovery prefs must also admit the viewer.
+    const viewer = await this.userRepo.findOne({
+      where: { id: userId },
+      select: ['id', 'gender', 'dateOfBirth'],
+    });
+    const viewerGender = viewer?.gender ?? null;
+    const viewerAge = viewer?.dateOfBirth
+      ? Math.floor((Date.now() - new Date(viewer.dateOfBirth).getTime()) / (365.25 * 24 * 60 * 60 * 1000))
+      : null;
+
     const passportOrigin =
       pref?.passportEnabled &&
       pref.passportLatitude != null &&
@@ -304,6 +330,8 @@ export class MatchingService {
       userId,
       pref,
       myProfile,
+      viewerGender,
+      viewerAge,
       distanceOrigin,
       radiusKm,
       applyDistanceFilter,
@@ -404,6 +432,29 @@ export class MatchingService {
         },
       );
     }
+
+    // Two-way hard filtering (audit §4.6): the candidate's own discovery
+    // preferences must also admit the viewer. `globalDiscovery` opts the
+    // candidate out. This closes the "I see people who don't want to see me"
+    // leak — the viewer's own prefs (age window + showMe gender) are enforced
+    // above, and this clause enforces the viewer against the candidate's prefs.
+    qb = qb.andWhere(
+      `EXISTS (
+        SELECT 1 FROM "user_preferences" cp
+        WHERE cp."userId" = u.id
+          AND (
+            cp."globalDiscovery" = true
+            OR (
+              (cp."showMe" = 'everyone' OR cp."showMe" = :viewerGender)
+              AND (:viewerAge IS NULL OR :viewerAge BETWEEN cp."ageMin" AND cp."ageMax")
+            )
+          )
+      )`,
+      {
+        viewerGender: ctx.viewerGender,
+        viewerAge: ctx.viewerAge,
+      },
+    );
 
     if (pref?.showMe && pref.showMe !== 'everyone') {
       qb = qb.andWhere('u.gender = :gender', { gender: pref.showMe });
@@ -511,10 +562,11 @@ export class MatchingService {
 
     let window = await this.deckCache.getWindow(ctx.userId, offset, windowSize);
     if (window.ids.length === 0) {
-      // Cold deck — fill it from the database and try again.
-      await this.refillDeck(ctx);
-      window = await this.deckCache.getWindow(ctx.userId, offset, windowSize);
-      if (window.ids.length === 0) return null;
+      // Cold deck — refill off the request path (audit §4.9): fire the refill
+      // in the background and answer from the database path below. The refill
+      // warms the deck for the next request without blocking this response.
+      void this.refillDeck(ctx);
+      return null;
     }
 
     // ---- stale-queue guard (audit §4.8) --------------------------------
@@ -532,19 +584,10 @@ export class MatchingService {
 
     let servedIds = window.ids.filter((id) => visible.has(id)).slice(0, limit);
     if (servedIds.length === 0) {
-      // Everything in the window is stale — start the deck over.
-      await this.refillDeck(ctx);
-      window = await this.deckCache.getWindow(ctx.userId, offset, windowSize);
-      if (window.ids.length === 0) return null;
-
-      visible = await this.filterVisible(ctx, window.ids);
-      stale = window.ids.filter((id) => !visible.has(id));
-      if (stale.length > 0) {
-        await this.deckCache.removeCandidates(ctx.userId, stale);
-      }
-
-      servedIds = window.ids.filter((id) => visible.has(id)).slice(0, limit);
-      if (servedIds.length === 0) return null;
+      // Everything in the window is stale — refill off the request path and
+      // fall back to the database for this page.
+      void this.refillDeck(ctx);
+      return null;
     }
 
     const users = await this.loadUsers(servedIds);
@@ -579,6 +622,80 @@ export class MatchingService {
     } catch {
       // A failed refill must never break the feed — the database path is
       // still there as a fallback.
+    }
+  }
+
+  /**
+   * Drain the outbox queue: replay pending side-effect rows with retry.
+   *
+   * Called fire-and-forget after every swipe and on a schedule by
+   * `OutboxCronService`. Each row is processed once; failures are retried up
+   * to `maxAttempts` before the row is marked `failed`. Rows are never
+   * deleted, so nothing is ever lost and the drain is idempotent-safe.
+   */
+  async drainOutbox(limit = 25): Promise<void> {
+    const pending = await this.outboxService.findPending(limit);
+    for (const item of pending) {
+      try {
+        await this.processOutboxItem(item);
+        await this.outboxService.markProcessed(item);
+      } catch (err) {
+        await this.outboxService.markFailed(item, err);
+      }
+    }
+  }
+
+  /**
+   * Replay a single outbox row. Every consumer is idempotent:
+   * - `match.created` → creates the conversation + match notifications
+   * - `user.liked` / `super_like.sent` → social graph bookkeeping
+   * - `notification.send` → notification row + push
+   * - `elo.update` → Elo score adjustment
+   * - `behavior.track` → behavior row + target Elo adjustment
+   * - `deck.refill` → warm the viewer's deck off the request path
+   */
+  private async processOutboxItem(item: { event: string; payload: any }): Promise<void> {
+    switch (item.event) {
+      case 'match.created':
+        this.eventEmitter.emit('match.created', item.payload);
+        break;
+      case 'user.liked':
+        this.eventEmitter.emit('user.liked', item.payload);
+        break;
+      case 'super_like.sent':
+        this.eventEmitter.emit('super_like.sent', item.payload);
+        break;
+      case 'notification.send':
+        this.eventEmitter.emit('notification.send', item.payload);
+        break;
+      case 'elo.update':
+        await this.enhancementService.updateEloOnMatch(item.payload.userId);
+        break;
+      case 'behavior.track':
+        await this.enhancementService.trackBehavior(item.payload);
+        break;
+      case 'deck.refill':
+        await this.refillDeckForUser(item.payload.userId);
+        break;
+      default:
+        this.logger.warn(`Unknown outbox event: ${item.event}`);
+    }
+  }
+
+  /**
+   * Warm a user's deck off the request path (audit §4.9 / §4.8).
+   *
+   * Resolves the viewer's feed context and refills the deck from the same
+   * candidate query the database path uses, so the deck can never contain a
+   * candidate the database would reject. Used by the outbox drain after a
+   * swipe and by `OutboxCronService`.
+   */
+  async refillDeckForUser(userId: string): Promise<void> {
+    try {
+      const ctx = await this.resolveFeedContext(userId);
+      await this.refillDeck(ctx);
+    } catch (err) {
+      this.logger.warn(`Deck refill failed for ${userId}`, err);
     }
   }
 
@@ -639,18 +756,16 @@ export class MatchingService {
         ? await this.interestRepo.find({ where: { id: In(interestIds) } })
         : [];
 
-    // NOTE (known issue, tracked for remediation step #9): the viewer's own
-    // interests are never loaded here — `profileInterests` only contains the
-    // *candidates'* interests, so the filter below can never match the
-    // viewer's profile id and the interest-overlap term of the ranking is
-    // always 0. The behaviour is preserved exactly as it is today; the fix
-    // belongs with the two-way preference filtering in step #9, where the
-    // viewer's interests are loaded anyway.
-    const myInterestIds = new Set(
-      profileInterests
-        .filter((pi) => pi.profileId === ctx.myProfile?.id)
-        .map((pi) => pi.interestId),
-    );
+    // NOTE (fixed in remediation step #9): the viewer's own interests are
+    // now loaded so the interest-overlap ranking term in rankCandidates can
+    // actually be non-zero. Previously `profileInterests` only contained the
+    // candidates' interests, so this filter never matched the viewer's
+    // profile id and the term was always 0.
+    const myProfileInterests =
+      ctx.myProfile?.id
+        ? await this.profileInterestRepo.find({ where: { profileId: ctx.myProfile.id } })
+        : [];
+    const myInterestIds = new Set(myProfileInterests.map((pi) => pi.interestId));
 
     const profileMap = new Map(profiles.map((p) => [p.userId, p]));
     const photoMap = new Map<string, Photo[]>();
@@ -975,59 +1090,87 @@ export class MatchingService {
       }
 
       const match = await this.createMatchIfMutual(manager, likerId, likedId);
+
+      // ------------------------------------------------------------------
+      // Off-path side effects (audit §4.9): every side effect of the swipe is
+      // recorded in the outbox *inside this transaction* so it commits
+      // atomically with the swipe. A background drain (`drainOutbox`,
+      // triggered below and by `OutboxCronService`) replays them — Elo
+      // updates, behavior tracking, notifications, match setup, deck refills
+      // — so the HTTP response is never blocked on network I/O or scoring.
+      // ------------------------------------------------------------------
+      const events: Array<{ event: string; payload: any }> = [];
+      if (match) {
+        events.push(
+          {
+            event: 'match.created',
+            payload: { matchId: match.id, user1Id: likerId, user2Id: likedId },
+          },
+          { event: 'elo.update', payload: { userId: likerId } },
+          { event: 'elo.update', payload: { userId: likedId } },
+          { event: 'deck.refill', payload: { userId: likerId } },
+          { event: 'deck.refill', payload: { userId: likedId } },
+        );
+      } else if (isNewLike) {
+        const liker = await manager.findOne(User, { where: { id: likerId } });
+        const likedUser = await manager.findOne(User, { where: { id: likedId } });
+        const targetAge = likedUser?.dateOfBirth
+          ? Math.floor(
+              (Date.now() - new Date(likedUser.dateOfBirth).getTime()) /
+                (365.25 * 24 * 60 * 60 * 1000),
+            )
+          : undefined;
+        events.push(
+          { event: 'user.liked', payload: { likerId, likedId } },
+          {
+            event: 'notification.send',
+            payload: {
+              userId: likedId,
+              type: 'new_like',
+              title: 'New Like',
+              body: `${liker?.fullName || 'Someone'} liked your profile`,
+              data: { likerId },
+            },
+          },
+          {
+            event: 'behavior.track',
+            payload: {
+              userId: likerId,
+              targetUserId: likedId,
+              action: 'like',
+              targetAge,
+              targetGender: likedUser?.gender,
+            },
+          },
+          { event: 'deck.refill', payload: { userId: likerId } },
+        );
+      }
+      await this.outboxService.enqueue(events, manager);
+
       return { isNewLike, match };
     });
 
+    // Replay pending outbox side effects in the background — never block the
+    // response on Elo, notifications or deck refills (audit §4.9).
+    void this.drainOutbox();
+
     if (outcome.match) {
-      await this.enhancementService.updateEloOnMatch(likerId);
-      await this.enhancementService.updateEloOnMatch(likedId);
-      this.eventEmitter.emit('match.created', {
-        matchId: outcome.match.id,
-        user1Id: likerId,
-        user2Id: likedId,
-      });
-      const updatedMatch = await this.matchRepo.findOne({ where: { id: outcome.match.id } });
+      // The conversation and match notifications are created by the
+      // `match.created` outbox consumer in the background, so conversationId
+      // may not be populated yet; the client can fetch it via getMatches.
       return {
         liked: true,
         matched: true,
         matchId: outcome.match.id,
-        conversationId: updatedMatch?.conversationId,
+        conversationId: outcome.match.conversationId ?? null,
       };
     }
 
     if (outcome.isNewLike) {
-      const likedUser = await this.userRepo.findOne({ where: { id: likedId } });
-      try {
-        await this.enhancementService.trackBehavior({
-          userId: likerId,
-          targetUserId: likedId,
-          action: 'like',
-          targetAge: likedUser?.dateOfBirth
-            ? Math.floor(
-                (Date.now() - new Date(likedUser.dateOfBirth).getTime()) /
-                  (365.25 * 24 * 60 * 60 * 1000),
-              )
-            : undefined,
-          targetGender: likedUser?.gender,
-        });
-      } catch (_) {}
-
-      this.eventEmitter.emit('user.liked', { likerId, likedId });
-      const liker = await this.userRepo.findOne({ where: { id: likerId } });
-      this.eventEmitter.emit('notification.send', {
-        userId: likedId,
-        type: 'new_like',
-        title: 'New Like',
-        body: `${liker?.fullName || 'Someone'} liked your profile`,
-        data: { likerId },
-      });
+      // Deck removal stays on-path: it is a fast Redis op and keeps the next
+      // page from immediately re-serving the candidate just swiped.
+      await this.deckCache.removeCandidate(likerId, likedId);
     }
-
-    // The target is no longer a candidate for the viewer — drop them from
-    // the cached deck (audit §4.8). The stale-queue guard would drop them
-    // anyway, but removing them keeps the deck small and makes the next
-    // page start immediately after the candidate that was just swiped.
-    await this.deckCache.removeCandidate(likerId, likedId);
 
     return { liked: true, matched: false };
   }
@@ -1037,28 +1180,49 @@ export class MatchingService {
 
     // Idempotent insert — the unique index on (userId, passedUserId) turns a
     // duplicate pass into a no-op instead of a unique-violation error.
-    await this.dataSource.transaction(async (manager) => {
+    const outcome = await this.dataSource.transaction(async (manager) => {
       await manager.query(
         `INSERT INTO "passes" ("userId", "passedUserId", "createdAt")
          VALUES ($1::uuid, $2::uuid, NOW())
          ON CONFLICT DO NOTHING`,
         [passerId, passedId],
       );
-    });
 
-    const passedUser = await this.userRepo.findOne({ where: { id: passedId } });
-    await this.enhancementService.trackBehavior({
-      userId: passerId,
-      targetUserId: passedId,
-      action: 'pass',
-      targetAge: passedUser?.dateOfBirth
+      // ------------------------------------------------------------------
+      // Off-path side effects (audit §4.9): behavior tracking (which updates
+      // the target's Elo) and the deck refill go to the outbox so the swipe
+      // commits → HTTP 200 without waiting on them.
+      // ------------------------------------------------------------------
+      const passerUser = await manager.findOne(User, { where: { id: passerId } });
+      const passedUser = await manager.findOne(User, { where: { id: passedId } });
+      const targetAge = passedUser?.dateOfBirth
         ? Math.floor(
             (Date.now() - new Date(passedUser.dateOfBirth).getTime()) /
               (365.25 * 24 * 60 * 60 * 1000),
           )
-        : undefined,
-      targetGender: passedUser?.gender,
+        : undefined;
+      await this.outboxService.enqueue(
+        [
+          {
+            event: 'behavior.track',
+            payload: {
+              userId: passerId,
+              targetUserId: passedId,
+              action: 'pass',
+              targetAge,
+              targetGender: passedUser?.gender,
+            },
+          },
+          { event: 'deck.refill', payload: { userId: passerId } },
+        ],
+        manager,
+      );
+
+      return { passed: true };
     });
+
+    // Replay pending outbox side effects in the background (audit §4.9).
+    void this.drainOutbox();
 
     // The passed candidate leaves the viewer's deck (audit §4.8).
     await this.deckCache.removeCandidate(passerId, passedId);
@@ -1092,52 +1256,76 @@ export class MatchingService {
       }
 
       const match = await this.createMatchIfMutual(manager, likerId, likedId);
+
+      // ------------------------------------------------------------------
+      // Off-path side effects (audit §4.9): recorded in the outbox so the
+      // swipe commits → HTTP 200 without waiting on Elo, notifications or
+      // scoring. Replayed by `drainOutbox` (triggered below and by the cron).
+      // ------------------------------------------------------------------
+      const events: Array<{ event: string; payload: any }> = [];
+      if (match) {
+        events.push(
+          {
+            event: 'match.created',
+            payload: { matchId: match.id, user1Id: likerId, user2Id: likedId },
+          },
+          { event: 'elo.update', payload: { userId: likerId } },
+          { event: 'elo.update', payload: { userId: likedId } },
+          { event: 'deck.refill', payload: { userId: likerId } },
+          { event: 'deck.refill', payload: { userId: likedId } },
+        );
+      } else if (isNewLike) {
+        const liker = await manager.findOne(User, { where: { id: likerId } });
+        const likedUser = await manager.findOne(User, { where: { id: likedId } });
+        const targetAge = likedUser?.dateOfBirth
+          ? Math.floor(
+              (Date.now() - new Date(likedUser.dateOfBirth).getTime()) /
+                (365.25 * 24 * 60 * 60 * 1000),
+            )
+          : undefined;
+        events.push(
+          { event: 'super_like.sent', payload: { fromUserId: likerId, toUserId: likedId } },
+          {
+            event: 'notification.send',
+            payload: {
+              userId: likedId,
+              type: 'super_like',
+              title: 'Super Like!',
+              body: `${liker?.fullName || 'Someone'} super liked you!`,
+              data: { likerId },
+            },
+          },
+          {
+            event: 'behavior.track',
+            payload: {
+              userId: likerId,
+              targetUserId: likedId,
+              action: 'super_like',
+              targetAge,
+              targetGender: likedUser?.gender,
+            },
+          },
+          { event: 'deck.refill', payload: { userId: likerId } },
+        );
+      }
+      await this.outboxService.enqueue(events, manager);
+
       return { isNewLike, match };
     });
 
+    // Replay pending outbox side effects in the background (audit §4.9).
+    void this.drainOutbox();
+
     if (outcome.match) {
-      await this.enhancementService.updateEloOnMatch(likerId);
-      await this.enhancementService.updateEloOnMatch(likedId);
-      this.eventEmitter.emit('match.created', {
-        matchId: outcome.match.id,
-        user1Id: likerId,
-        user2Id: likedId,
-      });
-      const updatedMatch = await this.matchRepo.findOne({ where: { id: outcome.match.id } });
+      // The conversation and match notifications are created by the
+      // `match.created` outbox consumer in the background, so conversationId
+      // may not be populated yet; the client can fetch it via getMatches.
       return {
         superLiked: true,
         matched: true,
         matchId: outcome.match.id,
-        conversationId: updatedMatch?.conversationId,
+        conversationId: outcome.match.conversationId ?? null,
       };
-    }
-
-    if (outcome.isNewLike) {
-      const likedUser = await this.userRepo.findOne({ where: { id: likedId } });
-      try {
-        await this.enhancementService.trackBehavior({
-          userId: likerId,
-          targetUserId: likedId,
-          action: 'super_like',
-          targetAge: likedUser?.dateOfBirth
-            ? Math.floor(
-                (Date.now() - new Date(likedUser.dateOfBirth).getTime()) /
-                  (365.25 * 24 * 60 * 60 * 1000),
-              )
-            : undefined,
-          targetGender: likedUser?.gender,
-        });
-      } catch (_) {}
-
-      this.eventEmitter.emit('user.super_liked', { likerId, likedId });
-      const superLiker = await this.userRepo.findOne({ where: { id: likerId } });
-      this.eventEmitter.emit('notification.send', {
-        userId: likedId,
-        type: 'super_like',
-        title: 'Super Like!',
-        body: `${superLiker?.fullName || 'Someone'} super liked you!`,
-        data: { likerId },
-      });
     }
 
     // The target is no longer a candidate for the viewer (audit §4.8).

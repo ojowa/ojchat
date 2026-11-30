@@ -1,6 +1,13 @@
 import { Controller, Get, Post, Put, Body, Query, Headers, Param } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
+import {
+  NotificationPreferencesDto,
+  NotificationReadDto,
+  DeviceRegisterDto,
+  NotificationTrackDto,
+  NotificationFailedDto,
+} from './dto';
 
 @ApiTags('Notifications')
 @ApiBearerAuth()
@@ -26,25 +33,25 @@ export class NotificationsController {
 
   @Put('preferences')
   @ApiOperation({ summary: 'Update notification preferences' })
-  updatePreferences(@Headers('x-user-id') userId: string, @Body() body: any) {
+  updatePreferences(@Headers('x-user-id') userId: string, @Body() body: NotificationPreferencesDto) {
     return this.notificationsService.updatePreferences(userId, body);
   }
 
   @Put('read')
   @ApiOperation({ summary: 'Mark notifications as read' })
-  markAsRead(@Headers('x-user-id') userId: string, @Body() body: any) {
+  markAsRead(@Headers('x-user-id') userId: string, @Body() body: NotificationReadDto) {
     return this.notificationsService.markAsRead(userId, body);
   }
 
   @Post('register')
   @ApiOperation({ summary: 'Register device token' })
-  registerDevice(@Headers('x-user-id') userId: string, @Body() body: any) {
+  registerDevice(@Headers('x-user-id') userId: string, @Body() body: DeviceRegisterDto) {
     return this.notificationsService.registerDevice(userId, body);
   }
 
   @Post('track')
   @ApiOperation({ summary: 'Track notification delivery' })
-  trackDelivery(@Body() body: any) {
+  trackDelivery(@Body() body: NotificationTrackDto) {
     return this.notificationsService.trackDelivery(body);
   }
 
@@ -68,7 +75,7 @@ export class NotificationsController {
 
   @Put('track/:id/failed')
   @ApiOperation({ summary: 'Mark notification as failed' })
-  markFailed(@Param('id') id: string, @Body() body: { reason: string }) {
+  markFailed(@Param('id') id: string, @Body() body: NotificationFailedDto) {
     return this.notificationsService.markFailed(id, body.reason);
   }
 }

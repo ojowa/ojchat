@@ -13,6 +13,21 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AdminService } from './admin.service';
+import {
+  AdminLoginDto,
+  SuspendUserDto,
+  BanUserDto,
+  ResolveReportDto,
+  AdminBroadcastDto,
+  UpdateSettingsDto,
+  PlanDto,
+  UpdatePlanDto,
+  SubscriptionCancelDto,
+  SubscriptionRefundDto,
+  SubscriptionGrantDto,
+  AppealReviewDto,
+  VerificationReviewDto,
+} from './dto';
 
 @ApiTags('Admin')
 @Controller()
@@ -21,7 +36,7 @@ export class AdminController {
 
   @Post('login')
   @ApiOperation({ summary: 'Admin login' })
-  login(@Body() body: any) {
+  login(@Body() body: AdminLoginDto) {
     return this.adminService.login(body.email, body.password);
   }
 
@@ -69,7 +84,7 @@ export class AdminController {
 
   @Post('users/:id/suspend')
   @ApiOperation({ summary: 'Suspend user' })
-  suspendUser(@Headers('authorization') auth: string, @Param('id') id: string, @Body() body: any) {
+  suspendUser(@Headers('authorization') auth: string, @Param('id') id: string, @Body() body: SuspendUserDto) {
     this.verifyAuth(auth);
     return this.adminService.suspendUser(id, body.reason);
   }
@@ -83,7 +98,7 @@ export class AdminController {
 
   @Post('users/:id/ban')
   @ApiOperation({ summary: 'Ban user' })
-  banUser(@Headers('authorization') auth: string, @Param('id') id: string, @Body() body: any) {
+  banUser(@Headers('authorization') auth: string, @Param('id') id: string, @Body() body: BanUserDto) {
     this.verifyAuth(auth);
     return this.adminService.banUser(id, body.reason);
   }
@@ -118,7 +133,7 @@ export class AdminController {
   resolveReport(
     @Headers('authorization') auth: string,
     @Param('id') id: string,
-    @Body() body: any,
+    @Body() body: ResolveReportDto,
   ) {
     this.verifyAuth(auth);
     return this.adminService.resolveReport(id, body);
@@ -126,7 +141,7 @@ export class AdminController {
 
   @Post('broadcast')
   @ApiOperation({ summary: 'Send broadcast notification' })
-  broadcast(@Headers('authorization') auth: string, @Body() body: any) {
+  broadcast(@Headers('authorization') auth: string, @Body() body: AdminBroadcastDto) {
     this.verifyAuth(auth);
     return this.adminService.broadcast(body);
   }
@@ -147,7 +162,7 @@ export class AdminController {
 
   @Put('settings')
   @ApiOperation({ summary: 'Update platform settings' })
-  updateSettings(@Headers('authorization') auth: string, @Body() body: any) {
+  updateSettings(@Headers('authorization') auth: string, @Body() body: UpdateSettingsDto) {
     this.verifyAuth(auth);
     return this.adminService.updateSettings(body);
   }
@@ -244,14 +259,14 @@ export class AdminController {
 
   @Post('plans')
   @ApiOperation({ summary: 'Create a plan' })
-  createPlan(@Headers('authorization') auth: string, @Body() body: any) {
+  createPlan(@Headers('authorization') auth: string, @Body() body: PlanDto) {
     this.verifyAuth(auth);
     return this.adminService.createPlan(body);
   }
 
   @Put('plans/:id')
   @ApiOperation({ summary: 'Update a plan' })
-  updatePlan(@Headers('authorization') auth: string, @Param('id') id: string, @Body() body: any) {
+  updatePlan(@Headers('authorization') auth: string, @Param('id') id: string, @Body() body: UpdatePlanDto) {
     this.verifyAuth(auth);
     return this.adminService.updatePlan(id, body);
   }
@@ -303,7 +318,7 @@ export class AdminController {
   cancelSubscription(
     @Headers('authorization') auth: string,
     @Param('id') id: string,
-    @Body() body: { reason?: string },
+    @Body() body: SubscriptionCancelDto,
   ) {
     this.verifyAuth(auth);
     return this.adminService.cancelSubscription(id, body.reason);
@@ -314,7 +329,7 @@ export class AdminController {
   refundSubscription(
     @Headers('authorization') auth: string,
     @Param('id') id: string,
-    @Body() body: { reason?: string },
+    @Body() body: SubscriptionRefundDto,
   ) {
     this.verifyAuth(auth);
     return this.adminService.refundSubscription(id, body.reason);
@@ -324,7 +339,7 @@ export class AdminController {
   @ApiOperation({ summary: 'Grant premium to user' })
   grantPremium(
     @Headers('authorization') auth: string,
-    @Body() body: { userId: string; planId: string; durationDays?: number },
+    @Body() body: SubscriptionGrantDto,
   ) {
     this.verifyAuth(auth);
     return this.adminService.grantPremium(body.userId, body.planId, body.durationDays);
@@ -347,7 +362,7 @@ export class AdminController {
   reviewAppeal(
     @Headers('authorization') auth: string,
     @Param('id') id: string,
-    @Body() body: { decision: string; notes?: string },
+    @Body() body: AppealReviewDto,
   ) {
     const payload = this.verifyAuth(auth);
     return this.adminService.reviewAppeal(id, body, payload.sub);
@@ -414,9 +429,9 @@ export class AdminController {
   reviewVerification(
     @Headers('authorization') auth: string,
     @Param('id') id: string,
-    @Body() body: { action: 'approved' | 'rejected'; reason?: string },
+    @Body() body: VerificationReviewDto,
   ) {
     const payload = this.verifyAuth(auth);
-    return this.adminService.reviewVerification(id, payload.sub, body.action, body.reason);
+    return this.adminService.reviewVerification(id, payload.sub, body.action as 'approved' | 'rejected', body.reason);
   }
 }

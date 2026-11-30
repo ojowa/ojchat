@@ -2,6 +2,20 @@ import { Controller, Get, Post, Delete, Body, Param, Req, Headers } from '@nestj
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthService } from './auth.service';
+import {
+  RegisterDto,
+  LoginDto,
+  OtpSendDto,
+  OtpVerifyDto,
+  RefreshDto,
+  LogoutDto,
+  BiometricRegisterDto,
+  BiometricLoginDto,
+  PasswordForgotDto,
+  PasswordResetDto,
+  PasswordChangeDto,
+  TwoFactorToggleDto,
+} from './dto';
 
 @ApiTags('Auth')
 @Controller()
@@ -10,38 +24,38 @@ export class AuthController {
 
   @Post('register')
   @ApiOperation({ summary: 'Register a new user' })
-  register(@Body() body: any) {
+  register(@Body() body: RegisterDto) {
     return this.authService.register(body);
   }
 
   @Post('login')
   @ApiOperation({ summary: 'Login with credentials' })
-  login(@Body() body: any) {
+  login(@Body() body: LoginDto) {
     return this.authService.login(body);
   }
 
   @Post('otp/send')
   @ApiOperation({ summary: 'Send OTP' })
-  sendOtp(@Body() body: any) {
+  sendOtp(@Body() body: OtpSendDto) {
     return this.authService.sendOtp(body);
   }
 
   @Post('otp/verify')
   @ApiOperation({ summary: 'Verify OTP code' })
-  verifyOtp(@Body() body: any) {
+  verifyOtp(@Body() body: OtpVerifyDto) {
     return this.authService.verifyOtp(body);
   }
 
   @Post('refresh')
   @ApiOperation({ summary: 'Refresh access token' })
-  refresh(@Body() body: any) {
+  refresh(@Body() body: RefreshDto) {
     return this.authService.refresh(body);
   }
 
   @Post('logout')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Logout and revoke tokens' })
-  async logout(@Headers('x-user-id') userId: string, @Body() body: any) {
+  async logout(@Headers('x-user-id') userId: string, @Body() body: LogoutDto) {
     return this.authService.logout({ userId, ...body });
   }
 
@@ -62,13 +76,13 @@ export class AuthController {
   @Post('biometric/register')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Register biometric authentication' })
-  registerBiometric(@Headers('x-user-id') userId: string, @Body() body: any) {
+  registerBiometric(@Headers('x-user-id') userId: string, @Body() body: BiometricRegisterDto) {
     return this.authService.registerBiometric(userId, body);
   }
 
   @Post('biometric/login')
   @ApiOperation({ summary: 'Login with biometric signature' })
-  biometricLogin(@Body() body: any) {
+  biometricLogin(@Body() body: BiometricLoginDto) {
     return this.authService.biometricLogin(body);
   }
 
@@ -81,20 +95,20 @@ export class AuthController {
 
   @Post('password/forgot')
   @ApiOperation({ summary: 'Request password reset' })
-  forgotPassword(@Body() body: any) {
+  forgotPassword(@Body() body: PasswordForgotDto) {
     return this.authService.forgotPassword(body);
   }
 
   @Post('password/reset')
   @ApiOperation({ summary: 'Reset password with token' })
-  resetPassword(@Body() body: any) {
+  resetPassword(@Body() body: PasswordResetDto) {
     return this.authService.resetPassword(body);
   }
 
   @Post('password/change')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Change password (requires current password)' })
-  changePassword(@Headers('x-user-id') userId: string, @Body() body: any) {
+  changePassword(@Headers('x-user-id') userId: string, @Body() body: PasswordChangeDto) {
     return this.authService.changePassword(userId, body);
   }
 
@@ -108,7 +122,7 @@ export class AuthController {
   @Post('2fa/toggle')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Enable or disable 2FA' })
-  toggle2FA(@Headers('x-user-id') userId: string, @Body() body: any) {
+  toggle2FA(@Headers('x-user-id') userId: string, @Body() body: TwoFactorToggleDto) {
     return this.authService.toggle2FA(userId, body);
   }
 

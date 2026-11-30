@@ -12,6 +12,12 @@ import {
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { MatchingService } from './matching.service';
 import { MatchingEnhancementService } from './matching-enhancement.service';
+import {
+  PassportDto,
+  PhotoLikeDto,
+  CreateMomentDto,
+  ToxicityCheckDto,
+} from './dto';
 
 @ApiTags('Matching')
 @ApiBearerAuth()
@@ -94,7 +100,7 @@ export class MatchingController {
   @ApiOperation({ summary: 'Update passport location' })
   updatePassport(
     @Headers('x-user-id') userId: string,
-    @Body() body: { latitude: number; longitude: number; enabled: boolean },
+    @Body() body: PassportDto,
   ) {
     return this.matchingService.updatePassport(userId, body.latitude, body.longitude, body.enabled);
   }
@@ -104,7 +110,7 @@ export class MatchingController {
   likePhoto(
     @Headers('x-user-id') userId: string,
     @Param('photoId') photoId: string,
-    @Body() body: { profileId: string },
+    @Body() body: PhotoLikeDto,
   ) {
     return this.matchingService.likePhoto(userId, photoId, body.profileId);
   }
@@ -202,7 +208,7 @@ export class MatchingController {
   @ApiOperation({ summary: 'Create a moment' })
   createMoment(
     @Headers('x-user-id') userId: string,
-    @Body() body: { mediaUrl?: string; caption?: string; mediaType?: string },
+    @Body() body: CreateMomentDto,
   ) {
     return this.matchingService.createMoment(
       userId,
@@ -272,7 +278,7 @@ export class MatchingController {
 
   @Post('toxicity-check')
   @ApiOperation({ summary: 'Check text for toxic content' })
-  checkToxicity(@Body() body: { text: string }) {
+  checkToxicity(@Body() body: ToxicityCheckDto) {
     return this.matchingService.checkToxicity(body.text);
   }
 

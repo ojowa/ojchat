@@ -1,6 +1,14 @@
 import { Controller, Get, Post, Put, Body, Param, Query, Headers } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { PaymentsService } from './payments.service';
+import {
+  SubscribeDto,
+  SubscribeCancelDto,
+  SubscribeUpgradeDto,
+  InitializePaymentDto,
+  VerifyPaymentDto,
+  RefundDto,
+} from './dto';
 
 @ApiTags('Payments')
 @Controller()
@@ -16,35 +24,35 @@ export class PaymentsController {
   @Post('subscribe')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Subscribe to plan' })
-  subscribe(@Headers('x-user-id') userId: string, @Body() body: any) {
+  subscribe(@Headers('x-user-id') userId: string, @Body() body: SubscribeDto) {
     return this.paymentsService.subscribe(userId, body);
   }
 
   @Post('subscribe/cancel')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Cancel subscription' })
-  cancel(@Headers('x-user-id') userId: string, @Body() body: any) {
+  cancel(@Headers('x-user-id') userId: string, @Body() body: SubscribeCancelDto) {
     return this.paymentsService.cancelSubscription(userId, body);
   }
 
   @Put('subscribe/upgrade')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Upgrade plan' })
-  upgrade(@Headers('x-user-id') userId: string, @Body() body: any) {
+  upgrade(@Headers('x-user-id') userId: string, @Body() body: SubscribeUpgradeDto) {
     return this.paymentsService.upgradePlan(userId, body);
   }
 
   @Post('initialize')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Initialize payment' })
-  initialize(@Headers('x-user-id') userId: string, @Body() body: any) {
+  initialize(@Headers('x-user-id') userId: string, @Body() body: InitializePaymentDto) {
     return this.paymentsService.initializePayment(userId, body);
   }
 
   @Post('verify')
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Verify payment' })
-  verify(@Headers('x-user-id') userId: string, @Body() body: any) {
+  verify(@Headers('x-user-id') userId: string, @Body() body: VerifyPaymentDto) {
     return this.paymentsService.verifyPayment(userId, body.reference);
   }
 
@@ -90,7 +98,7 @@ export class PaymentsController {
   refund(
     @Headers('x-user-id') userId: string,
     @Param('transactionId') txnId: string,
-    @Body() body: any,
+    @Body() body: RefundDto,
   ) {
     return this.paymentsService.requestRefund(userId, txnId, body);
   }

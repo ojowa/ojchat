@@ -10,17 +10,15 @@ export class AdminBroadcastDto {
   @MaxLength(2000)
   message: string;
 
-  @IsOptional()
   @IsString()
   @IsIn(['info', 'warning', 'critical'])
-  type?: string = 'info';
+  type: string = 'info';
 
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
   targetUserIds?: string[];
 
-  @IsOptional()
   @IsString()
-  targetAudience?: string;
+  targetAudience: string = '';
 }

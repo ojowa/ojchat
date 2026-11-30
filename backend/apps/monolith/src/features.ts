@@ -25,6 +25,8 @@ import { ToxicityDetector } from './modules/matching/ai/toxicity.detector';
 import { FakeProfileDetector } from './modules/matching/ai/fake-profile.detector';
 import { MatchEventsHandler } from './modules/matching/events/match-events.handler';
 import { MomentCronService } from './modules/matching/crons/moment-cron.service';
+import { OutboxService } from './modules/matching/outbox.service';
+import { OutboxCronService } from './modules/matching/crons/outbox-cron.service';
 
 // chat
 import { ChatController } from './modules/chat/chat.controller';
@@ -99,9 +101,11 @@ export class UsersFeatureModule {}
     FakeProfileDetector,
     MatchEventsHandler,
     MomentCronService,
+    OutboxService,
+    OutboxCronService,
     DeckCacheService,
   ],
-  exports: [MatchingEnhancementService, DeckCacheService],
+  exports: [MatchingEnhancementService, DeckCacheService, OutboxService],
 })
 export class MatchingFeatureModule {}
 

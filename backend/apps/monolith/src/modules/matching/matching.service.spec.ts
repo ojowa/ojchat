@@ -12,6 +12,7 @@ import { ToxicityDetector } from './ai/toxicity.detector';
 import { FakeProfileDetector } from './ai/fake-profile.detector';
 import { MatchingEnhancementService } from './matching-enhancement.service';
 import { DeckCacheService } from './deck-cache.service';
+import { OutboxService } from './outbox.service';
 import {
   Block,
   Boost,
@@ -140,6 +141,11 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
   };
   let compatibilityEngine: { score: jest.Mock };
 
+  /** The outbox queue (audit §4.9) — mocked so swipe tests can assert which
+   *  side-effect rows were enqueued instead of asserting on the (now async)
+   *  event emitter / enhancement service. */
+  let outboxService: { enqueue: jest.Mock; findPending: jest.Mock };
+
   /**
    * The deck cache (audit B4).
    *
@@ -166,7 +172,7 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
   let quotaRows: any[];
   let matchRows: any[];
   let currentCounterRows: any[];
-  let manager: { query: jest.Mock };
+  let manager: { query: jest.Mock; findOne: jest.Mock };
   let dataSource: { transaction: jest.Mock; query: jest.Mock };
 
   const sqlCalls = () => manager.query.mock.calls.map((c) => c[0] as string);
@@ -199,6 +205,10 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       trackBehavior: jest.fn().mockResolvedValue(undefined),
       updateEloOnMatch: jest.fn().mockResolvedValue(undefined),
       calculateOverallScore: jest.fn().mockResolvedValue(0.5),
+    };
+    outboxService = {
+      enqueue: jest.fn().mockResolvedValue(undefined),
+      findPending: jest.fn().mockResolvedValue([]),
     };
     compatibilityEngine = {
       score: jest.fn().mockResolvedValue({
@@ -239,6 +249,10 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
         if (sql.includes('SELECT "likesGiven"')) return currentCounterRows;
         return [];
       }),
+      // Used inside the swipe transaction to look up the actor/target for
+      // outbox payloads (names, ages, genders). Delegates to the mocked
+      // repos.User.findOne which is configured in beforeEach.
+      findOne: jest.fn(async (_entity: any, opts: any) => repos.User.findOne(opts)),
     };
 
     dataSource = {
@@ -289,6 +303,7 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
         { provide: FakeProfileDetector, useValue: {} },
         { provide: MatchingEnhancementService, useValue: enhancementService },
         { provide: DeckCacheService, useValue: deckCache },
+        { provide: OutboxService, useValue: outboxService },
       ],
     }).compile();
 
@@ -437,11 +452,22 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       const result = await service.like(ACTOR_ID, TARGET_ID);
 
       expect(result).toMatchObject({ liked: true, matched: true, matchId: 'match-1' });
-      expect(eventEmitter.emit).toHaveBeenCalledWith(
-        'match.created',
-        expect.objectContaining({ matchId: 'match-1' }),
+      // Side effects are now recorded in the outbox (audit §4.9) and replayed
+      // asynchronously — they never block the swipe response.
+      expect(outboxService.enqueue).toHaveBeenCalled();
+      const enqueued = outboxService.enqueue.mock.calls.flatMap((c) => c[0]);
+      expect(enqueued).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ event: 'match.created', payload: expect.objectContaining({ matchId: 'match-1' }) }),
+          expect.objectContaining({ event: 'elo.update', payload: { userId: ACTOR_ID } }),
+          expect.objectContaining({ event: 'elo.update', payload: { userId: TARGET_ID } }),
+          expect.objectContaining({ event: 'deck.refill', payload: { userId: ACTOR_ID } }),
+          expect.objectContaining({ event: 'deck.refill', payload: { userId: TARGET_ID } }),
+        ]),
       );
-      expect(enhancementService.updateEloOnMatch).toHaveBeenCalledTimes(2);
+      // The inline event emitter / enhancement calls are no longer awaited.
+      expect(eventEmitter.emit).not.toHaveBeenCalledWith('match.created', expect.anything());
+      expect(enhancementService.updateEloOnMatch).not.toHaveBeenCalled();
     });
 
     it('writes the match row in canonical order', async () => {
@@ -463,29 +489,40 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       const result = await service.like(ACTOR_ID, TARGET_ID);
 
       expect(result).toEqual({ liked: true, matched: false });
+      expect(outboxService.enqueue).toHaveBeenCalled();
+      const enqueued = outboxService.enqueue.mock.calls.flatMap((c) => c[0]);
+      expect(enqueued).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ event: 'user.liked', payload: { likerId: ACTOR_ID, likedId: TARGET_ID } }),
+          expect.objectContaining({ event: 'notification.send', payload: expect.objectContaining({ userId: TARGET_ID, type: 'new_like' }) }),
+          expect.objectContaining({ event: 'behavior.track', payload: expect.objectContaining({ action: 'like' }) }),
+          expect.objectContaining({ event: 'deck.refill', payload: { userId: ACTOR_ID } }),
+        ]),
+      );
       expect(eventEmitter.emit).not.toHaveBeenCalledWith(
         'match.created',
         expect.anything(),
       );
-      expect(eventEmitter.emit).toHaveBeenCalledWith('user.liked', {
-        likerId: ACTOR_ID,
-        likedId: TARGET_ID,
-      });
     });
 
     it('notifies the target only for a new like', async () => {
+      outboxService.enqueue.mockClear();
       await service.like(ACTOR_ID, TARGET_ID);
-      expect(eventEmitter.emit).toHaveBeenCalledWith(
-        'notification.send',
-        expect.objectContaining({ userId: TARGET_ID, type: 'new_like' }),
+      const enqueued = outboxService.enqueue.mock.calls.flatMap((c) => c[0]);
+      expect(enqueued).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ event: 'notification.send', payload: expect.objectContaining({ userId: TARGET_ID, type: 'new_like' }) }),
+        ]),
       );
 
-      eventEmitter.emit.mockClear();
+      outboxService.enqueue.mockClear();
       existingLikeRows = [{ id: 'like-1' }];
       await service.like(ACTOR_ID, TARGET_ID);
-      expect(eventEmitter.emit).not.toHaveBeenCalledWith(
-        'notification.send',
-        expect.anything(),
+      const enqueuedAgain = outboxService.enqueue.mock.calls.flatMap((c) => c[0]);
+      expect(enqueuedAgain).not.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ event: 'notification.send', payload: expect.objectContaining({ type: 'new_like' }) }),
+        ]),
       );
     });
   });
@@ -934,28 +971,35 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       expect(sql).toContain('u.id IN (:...candidateIds)');
     });
 
-    it('fills the deck from the database when it is cold', async () => {
-      deckCache.getWindow
-        .mockResolvedValueOnce({ ids: [], payloads: new Map() })
-        .mockResolvedValueOnce({ ids: [TARGET_ID], payloads: new Map() });
+    it('falls back to the database when the deck is cold and refills off-path', async () => {
+      deckCache.getWindow.mockResolvedValueOnce({ ids: [], payloads: new Map() });
+      qb.getMany = jest.fn(async () => [makeUser(TARGET_ID)]);
 
-      await service.getFeed(ACTOR_ID);
+      const result = await service.getFeed(ACTOR_ID);
 
-      // The deck is filled with the candidate ids, in the order the database
-      // returned them.
-      expect(deckCache.replaceDeck).toHaveBeenCalledWith(ACTOR_ID, [TARGET_ID]);
+      // Answers from the database path (deck was cold, nothing cached to serve).
+      expect(result.candidates.map((c: any) => c.user.id)).toEqual([TARGET_ID]);
+
+      // The cold-deck refill fires in the background (off the request path,
+      // audit §4.9) — it must not block this response.
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(deckCache.replaceDeck).toHaveBeenCalledWith(ACTOR_ID, expect.any(Array));
     });
 
     it('never caches more than the deck size', async () => {
-      deckCache.getWindow.mockResolvedValue({
-        ids: [],
-        payloads: new Map(),
-      });
+      // Exercise refillDeck directly: it must ask for a bounded window, not
+      // the whole table, so a refill never drags on forever.
+      const ctx = { userId: ACTOR_ID } as any;
+      (service as any).buildCandidateQuery = jest.fn(() => qb);
+      qb.skip.mockReturnValue(qb);
+      qb.take.mockReturnValue(qb);
+      qb.getMany = jest.fn(async () => [makeUser(TARGET_ID)]);
 
-      await service.getFeed(ACTOR_ID);
+      await (service as any).refillDeck(ctx);
 
-      // The refill asks for a bounded window, not the whole table.
       expect(qb.take).toHaveBeenCalledWith(DeckCacheService.DECK_SIZE);
+      expect(deckCache.replaceDeck).toHaveBeenCalledWith(ACTOR_ID, [TARGET_ID]);
     });
 
     it('removes the swiped candidate from the viewer deck', async () => {

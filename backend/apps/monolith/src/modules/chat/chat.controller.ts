@@ -1,6 +1,7 @@
 import { Controller, Get, Post, Put, Delete, Body, Param, Query, Headers } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { ChatService } from './chat.service';
+import { ConversationDto, MessageDto, MessageReactionDto } from './dto';
 
 @ApiTags('Chat')
 @ApiBearerAuth()
@@ -12,9 +13,9 @@ export class ChatController {
   @ApiOperation({ summary: 'Create or find conversation' })
   createConversation(
     @Headers('x-user-id') userId: string,
-    @Body('otherUserId') otherUserId: string,
+    @Body() body: ConversationDto,
   ) {
-    return this.chatService.createConversation(userId, otherUserId);
+    return this.chatService.createConversation(userId, body.otherUserId);
   }
 
   @Get('conversations')
@@ -52,7 +53,7 @@ export class ChatController {
   sendMessage(
     @Headers('x-user-id') userId: string,
     @Param('id') conversationId: string,
-    @Body() body: any,
+    @Body() body: MessageDto,
   ) {
     return this.chatService.sendMessage(userId, conversationId, body);
   }
@@ -73,7 +74,7 @@ export class ChatController {
     @Headers('x-user-id') userId: string,
     @Param('id') conversationId: string,
     @Param('messageId') messageId: string,
-    @Body() body: any,
+    @Body() body: MessageReactionDto,
   ) {
     return this.chatService.reactToMessage(userId, conversationId, messageId, body);
   }

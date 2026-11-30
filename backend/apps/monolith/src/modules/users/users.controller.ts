@@ -12,6 +12,18 @@ import {
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service';
+import {
+  UpdateMeDto,
+  ChangePasswordDto,
+  UserPreferencesDto,
+  PromptsDto,
+  PhotoCreateDto,
+  PhotoOrderDtoList,
+  BlockUserDto,
+  ReportUserDto,
+  AppealDto,
+  VerificationRequestDto,
+} from './dto';
 
 @ApiTags('Users')
 @ApiBearerAuth()
@@ -27,13 +39,13 @@ export class UsersController {
 
   @Patch('me')
   @ApiOperation({ summary: 'Update current user' })
-  updateMe(@Headers('x-user-id') userId: string, @Body() body: any) {
+  updateMe(@Headers('x-user-id') userId: string, @Body() body: UpdateMeDto) {
     return this.usersService.updateMe(userId, body);
   }
 
   @Delete('me')
   @ApiOperation({ summary: 'Delete account' })
-  deleteMe(@Headers('x-user-id') userId: string, @Body() body: any) {
+  deleteMe(@Headers('x-user-id') userId: string, @Body() body: ChangePasswordDto) {
     return this.usersService.deleteAccount(userId, body.password);
   }
 
@@ -45,7 +57,7 @@ export class UsersController {
 
   @Put('me/preferences')
   @ApiOperation({ summary: 'Update preferences' })
-  updatePreferences(@Headers('x-user-id') userId: string, @Body() body: any) {
+  updatePreferences(@Headers('x-user-id') userId: string, @Body() body: UserPreferencesDto) {
     return this.usersService.updatePreferences(userId, body);
   }
 
@@ -85,7 +97,7 @@ export class UsersController {
 
   @Put('me/prompts')
   @ApiOperation({ summary: 'Save user prompts' })
-  savePrompts(@Headers('x-user-id') userId: string, @Body() body: any) {
+  savePrompts(@Headers('x-user-id') userId: string, @Body() body: PromptsDto) {
     return this.usersService.savePrompts(userId, body.prompts);
   }
 
@@ -115,7 +127,7 @@ export class UsersController {
 
   @Post('me/photos')
   @ApiOperation({ summary: 'Add a profile photo' })
-  addPhoto(@Headers('x-user-id') userId: string, @Body() body: any) {
+  addPhoto(@Headers('x-user-id') userId: string, @Body() body: PhotoCreateDto) {
     return this.usersService.addPhoto(userId, body);
   }
 
@@ -127,7 +139,7 @@ export class UsersController {
 
   @Put('me/photos/order')
   @ApiOperation({ summary: 'Reorder photos' })
-  reorderPhotos(@Headers('x-user-id') userId: string, @Body() body: any) {
+  reorderPhotos(@Headers('x-user-id') userId: string, @Body() body: PhotoOrderDtoList) {
     return this.usersService.reorderPhotos(userId, body.orders);
   }
 
@@ -145,7 +157,7 @@ export class UsersController {
 
   @Post(':id/block')
   @ApiOperation({ summary: 'Block user' })
-  blockUser(@Headers('x-user-id') userId: string, @Param('id') id: string, @Body() body: any) {
+  blockUser(@Headers('x-user-id') userId: string, @Param('id') id: string, @Body() body: BlockUserDto) {
     return this.usersService.blockUser(userId, id, body.reason);
   }
 
@@ -157,7 +169,7 @@ export class UsersController {
 
   @Post(':id/report')
   @ApiOperation({ summary: 'Report user' })
-  reportUser(@Headers('x-user-id') userId: string, @Param('id') id: string, @Body() body: any) {
+  reportUser(@Headers('x-user-id') userId: string, @Param('id') id: string, @Body() body: ReportUserDto) {
     return this.usersService.reportUser(userId, id, body);
   }
 
@@ -165,7 +177,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Submit an appeal' })
   submitAppeal(
     @Headers('x-user-id') userId: string,
-    @Body() body: { reason: string; description?: string; evidenceUrls?: string[] },
+    @Body() body: AppealDto,
   ) {
     return this.usersService.submitAppeal(userId, body);
   }
@@ -180,18 +192,7 @@ export class UsersController {
   @ApiOperation({ summary: 'Submit verification request' })
   requestVerification(
     @Headers('x-user-id') userId: string,
-    @Body()
-    body: {
-      selfieUrl: string;
-      faceWidth?: number;
-      faceHeight?: number;
-      faceConfidence?: number;
-      livenessScore?: number;
-      imageWidth?: number;
-      imageHeight?: number;
-      fileSize?: number;
-      faceLandmarks?: Record<string, unknown>;
-    },
+    @Body() body: VerificationRequestDto,
   ) {
     const { selfieUrl, ...faceMetadata } = body;
     return this.usersService.requestVerification(userId, selfieUrl, faceMetadata);
