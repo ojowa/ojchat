@@ -261,7 +261,7 @@ Make `@OnEvent` handlers run via an outbox/queue (BullMQ + Redis, or at minimum 
 | 4 | ✅ **DONE** | 🔴 **P0 — this week** | Canonical match upsert + partial unique index + transaction (§4.2); atomic daily counters (§4.3) | 3h |
 | 5 | ✅ **DONE** | 🟠 **P1** | PostGIS migration + `ST_DWithin` distance filter in `getFeed` — fixes C3 + B5 together (§4.4). Verify/enable `postgis` extension first (passport query already assumes it) | 4h |
 | 6 | ✅ **DONE** | 🟠 **P1** | Replace in-memory exclusion arrays & `IN(allIds)` with `NOT EXISTS`/`EXISTS` anti-joins (§4.5); add missing indexes | 4h |
-| 7 | ⬜ TODO | 🟠 **P1** | Redis deck cache with stale-queue invalidation on block/delete/match (§4.8) | 2–3d |
+| 7 | ✅ **DONE** | 🟠 **P1** | Redis deck cache with stale-queue invalidation on block/delete/match (§4.8) | 2–3d |
 | 8 | ⬜ TODO | 🟡 **P2** | Move compatibility scoring + Elo off the request path; async side effects via queue (§4.9) | 2d |
 | 9 | ⬜ TODO | 🟡 **P2** | Two-way preference filtering (§4.6); DTO validation on all mutating endpoints (S2) | 2d |
 | 10 | ⬜ TODO | 🟡 **P3** | Cold-start newbie boost + radius fallback; throttle/lock Swagger `/docs` in production | 2d |
@@ -426,5 +426,86 @@ This is the same error class already fixed for `profiles."userId"` (`17957200000
 - the passport-ordering and gender-filter paths (the branches that were live 500s before fix #5) both return **200**.
 
 **Tests:** 6 new in `matching.service.spec.ts` (the exclusion sets are never loaded into memory, the four anti-joins are present, no `IN (:…)` list is ever built, the feed has a deterministic order, the boost lookup is page-scoped) and 6 new in `entities-metadata.spec.ts` (the id columns of `Like`/`Pass`/`Block`/`DailyLike`/`Match`/`Boost` are typed `uuid`, so the drift cannot come back). Suite: **101 tests, 11 suites, all green**; typecheck and build clean.
+
+---
+
+**Fix #7 — Redis deck cache (B3 + B4 + §4.8)**
+
+*The feed's cost was measured before anything was written, and the measurement decided the design.*
+
+**The measurement.** The compatibility scoring is the expensive part of the feed, not the candidate query. Against the live Neon database:
+
+| operation | cost |
+|---|---|
+| `compatibilityEngine.score()` for one candidate | **826 ms** (~5 queries) |
+| `enhancementService.calculateOverallScore()` for one candidate | **2 587 ms** (~7 queries) |
+| both, for one candidate | **~3.4 s** |
+| a full feed page (20 candidates) | **~8–10 s** |
+
+So a deck that pre-scored 100 candidates at fill time would have cost *minutes* on the request path. **The deck therefore caches the candidate order eagerly and the compatibility score lazily**: a candidate is scored the first time it is actually served, and never again while the deck lives.
+
+**`apps/monolith/src/cache/redis.service.ts` — the client.**
+- `ioredis@5.11.1`, provider-agnostic: it speaks the standard `redis://` protocol, so Upstash, Redis Cloud or a self-hosted Redis all work through the same `REDIS_URL`.
+- **Redis is optional.** With no `REDIS_URL` (and no `REDIS_HOST`) the service logs one warning and every method becomes a safe no-op — the feed falls back to Postgres and behaves exactly as before. A cache outage must never take the feed down: every command is wrapped, failures are swallowed, and `maxRetriesPerRequest: 2` makes a dead cache fail fast instead of stalling the request that was only trying to read from it.
+- `lazyConnect` + a per-command connection check: a cold serverless start does not open a socket that may never be used, and the client is created once per app instance (the Vercel entrypoint reuses the app across invocations), so the connection is reused rather than re-established per request.
+
+**`apps/monolith/src/modules/matching/deck-cache.service.ts` — the deck.**
+
+| key | type | contents |
+|---|---|---|
+| `deck:{userId}` | sorted set | member = candidate id, score = `-seq` |
+| `deck:{userId}:payload` | hash | candidate id → JSON `{compatibility, overallScore}` |
+| `ojchat:deck:seq` | counter | global, monotonically increasing sequence |
+
+- **The score is a global sequence, not the deck size or the candidate's rank.** The deck shrinks every time a candidate is swiped or blocked; a size-derived score would then collide with the score of a surviving entry and silently reorder it. A global sequence is stable under removals — new entries always land at the end and the relative order of the survivors never changes.
+- The payload hash is **per viewer**, because the compatibility score is viewer-relative (it compares the viewer with the candidate) — a payload can never leak between users.
+- TTL **15 min** on both keys; deck size **100** candidates.
+- `replaceDeck` keeps the payloads of the candidates that survive a refill and only drops the ones that left the deck — a refill must not throw away work that is still valid.
+
+**`MatchingService.getFeed` — two paths, one set of rules.**
+
+The whole candidate query (age range, gender, distance, block/like/pass anti-joins, account state, premium-only filters, deterministic ordering) was extracted into one builder, `buildCandidateQuery(ctx, opts)`. It has exactly three callers:
+
+1. **the database path** — the original implementation, unchanged;
+2. **the deck refill** — the same query over a larger window (100 candidates, *not* scored);
+3. **the stale-queue guard** — the same query, restricted to the ids that are in the deck.
+
+Because all three go through the same builder, **a cached candidate can never be visible under rules that a fresh query would have rejected.**
+
+**The stale-queue guard (audit §4.8).** The deck is only ever a *hint*. Before a cached candidate is served it is re-validated against the database with the very same query that produced it — so a block, a like, a pass, a deactivation or a changed preference takes effect immediately, even if the invalidation event was missed. Candidates that fail the guard are removed from the deck. The window is read `limit + 10` deep so a page is still full after a few candidates are dropped.
+
+**Invalidation** (the events that keep the deck small and fresh — correctness comes from the guard):
+
+| event | action |
+|---|---|
+| like / pass / superlike | `removeCandidate(viewerId, targetId)` |
+| block / unblock | `invalidatePair(a, b)` — both directions |
+| unmatch | `invalidatePair(a, b)` — both directions |
+| undo / rewind | `invalidate(userId)` — the undone candidate is visible again and must be rediscovered |
+| account deletion | `invalidate(userId)` |
+
+**Verified against the live database** (the deck was driven by an in-memory Redis with the exact semantics of the real one, wired into the real service against the live Neon database):
+
+| check | result |
+|---|---|
+| cold deck (query + score + cache) | 10 329 ms |
+| **warm deck (cache hit, no re-scoring)** | **3 379 ms — 3.1× faster** |
+| warm deck returns the *same* candidates as the cold deck | ✅ |
+| the compatibility payload was cached and **reused** by the warm request | ✅ |
+| the candidate query was **not** re-run on the warm request | ✅ |
+| the deck has its 15-minute TTL | ✅ |
+| **stale-queue guard**: a candidate blocked *directly in the database* (no cache event) is dropped from the next response | ✅ |
+| no coordinate leaks, coarse distance bucket | ✅ |
+| **fallback with `REDIS_URL` unset**: feed returns 200, page 2 never repeats page 1, repeating page 1 is stable, no coordinate leaks | ✅ |
+
+**Tests:** a new `deck-cache.service.spec.ts` (14 tests — the no-op fallback when Redis is unconfigured, the ordering, the pages, the payload cache, the corrupt-payload tolerance, the removal, the pair invalidation, the survival of payloads across a refill, the TTL) and 10 new in `matching.service.spec.ts` (the database fallback, a cache hit that does **not** re-score, scoring only the candidates without a cached payload, the stale-queue guard dropping an invisible candidate, the guard running the same filters as the candidate query, the deck being filled when cold, the bounded refill, and the invalidation on swipe/unmatch/undo). Suite: **125 tests, 12 suites, all green**; typecheck and build clean.
+
+**Two things this fix deliberately did *not* do.**
+- **The refill is not yet off the request path.** §4.8 wants it on a cron/worker; that is fix #8 (async side effects). The refill here is a single query and it only happens when the deck is cold.
+- **A known dead term in the ranking was left alone.** The interest-overlap component of the blend is always `0`: the viewer's own interests are never loaded (`profileInterests` only contains the *candidates*' interests, so the filter can never match the viewer's profile id). The behaviour is preserved exactly as it is today and the bug is marked in the code — the fix belongs with the two-way preference filtering of step #9, where the viewer's interests are loaded anyway.
+
+**Still to do before the cache does anything in production:** provision a shared Redis (Upstash via the Vercel Marketplace, or Redis Cloud) and set `REDIS_URL` on the backend's Vercel project. Vercel functions are ephemeral and there is more than one of them, so an in-process cache would be worthless. Until then the feature is dormant and the feed behaves exactly as it did before.
+
+---
 
 **Bottom line:** fix #1 before anything else — as it stands, any anonymous caller can act as any user. Then privacy redaction (#2), then the match/limit races (#4), then the geospatial + query rework (#5–6) before scaling past a few thousand users. The scoring/caching layers (#7–8) are what turn this from "correct" into "fast at 10k concurrent swipers."

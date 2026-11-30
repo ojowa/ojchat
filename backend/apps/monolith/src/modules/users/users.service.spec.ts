@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
 import { UsersService } from './users.service';
+import { DeckCacheService } from '../matching/deck-cache.service';
 import {
   Appeal,
   Block,
@@ -70,6 +71,17 @@ describe('UsersService.getPublicProfile (privacy redaction)', () => {
         { provide: getRepositoryToken(DailyStreak), useValue: {} },
         { provide: getRepositoryToken(Interest), useValue: {} },
         { provide: getRepositoryToken(ProfileInterest), useValue: { find: jest.fn() } },
+        {
+          // The deck cache (audit B4). Disabled by default: without
+          // REDIS_URL every cache call is a no-op.
+          provide: DeckCacheService,
+          useValue: {
+            enabled: false,
+            invalidatePair: jest.fn().mockResolvedValue(undefined),
+            invalidate: jest.fn().mockResolvedValue(undefined),
+            removeCandidate: jest.fn().mockResolvedValue(undefined),
+          },
+        },
       ],
     }).compile();
 

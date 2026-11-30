@@ -18,6 +18,7 @@ import {
   ProfileInterest,
 } from '@app/common/entities';
 import { calculateAge, redactProfile } from '@app/common/privacy';
+import { DeckCacheService } from '../matching/deck-cache.service';
 
 @Injectable()
 export class UsersService {
@@ -37,6 +38,7 @@ export class UsersService {
     @InjectRepository(Interest) private interestRepo: Repository<Interest>,
     @InjectRepository(ProfileInterest)
     private profileInterestRepo: Repository<ProfileInterest>,
+    private readonly deckCache: DeckCacheService,
   ) {}
 
   async getMe(userId: string) {
@@ -191,11 +193,20 @@ export class UsersService {
     });
     if (existing) return existing;
     const block = this.blockRepo.create({ blockerId: userId, blockedId: targetUserId, reason });
-    return this.blockRepo.save(block);
+    const saved = await this.blockRepo.save(block);
+
+    // A blocked user leaves both decks immediately (audit §4.8) — the
+    // blocker must not see them and they must not see the blocker.
+    await this.deckCache.invalidatePair(userId, targetUserId);
+
+    return saved;
   }
 
   async unblockUser(userId: string, targetUserId: string) {
     await this.blockRepo.delete({ blockerId: userId, blockedId: targetUserId });
+    // The unblocked user is a candidate again — drop both decks so they are
+    // rediscovered instead of waiting for the deck to expire.
+    await this.deckCache.invalidatePair(userId, targetUserId);
     return { unblocked: true };
   }
 
@@ -226,6 +237,10 @@ export class UsersService {
     const valid = await bcrypt.compare(password, user.passwordHash);
     if (!valid) throw new BadRequestException('Invalid password');
     await this.userRepo.update(userId, { status: 'deactivated' as any });
+
+    // A deactivated account must not stay in anyone's deck.
+    await this.deckCache.invalidate(userId);
+
     return { deletionScheduled: true, gracePeriodDays: 30 };
   }
 

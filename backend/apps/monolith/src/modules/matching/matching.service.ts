@@ -24,15 +24,23 @@ import {
   Notification,
   UserStatus,
 } from '@app/common/entities';
-import { redactProfile, redactUserSummary, distanceBucket, haversineDistanceKm } from '@app/common/privacy';
+import {
+  redactProfile,
+  redactUserSummary,
+  distanceBucket,
+  haversineDistanceKm,
+  RedactedProfile,
+  RedactedUserSummary,
+} from '@app/common/privacy';
 import { MatchmakingEngine } from './ai/matchmaking.engine';
-import { CompatibilityEngine } from './ai/compatibility.engine';
+import { CompatibilityEngine, CompatibilityResult } from './ai/compatibility.engine';
 import { ScamDetector } from './ai/scam.detector';
 import { IcebreakerGenerator } from './ai/icebreaker.generator';
 import { CandidateGenerator } from './ai/candidate.generator';
 import { ToxicityDetector } from './ai/toxicity.detector';
 import { FakeProfileDetector } from './ai/fake-profile.detector';
 import { MatchingEnhancementService } from './matching-enhancement.service';
+import { DeckCacheService, DeckPayload } from './deck-cache.service';
 
 /**
  * Account states that must not be able to act on the platform, and whose
@@ -48,6 +56,33 @@ const RESTRICTED_STATUSES = new Set<UserStatus>([
   UserStatus.BANNED,
   UserStatus.DEACTIVATED,
 ]);
+
+/**
+ * Everything the feed needs that does not depend on the requested page.
+ *
+ * The deck path and the database path share this, so a cached deck is always
+ * filtered by exactly the same rules as a freshly computed one.
+ */
+export interface FeedContext {
+  userId: string;
+  pref: UserPreference | null;
+  myProfile: Profile | null;
+  distanceOrigin: { lat: number; lng: number } | null;
+  radiusKm: number;
+  applyDistanceFilter: boolean;
+  isPremium: boolean;
+  maxDobStr: string;
+  minDobStr: string;
+  activeBoost: Boost | null;
+}
+
+/** A feed candidate before it has been scored. */
+export interface FeedCandidate {
+  user: RedactedUserSummary;
+  profile: RedactedProfile | null;
+  compatibility?: CompatibilityResult;
+  overallScore?: number;
+}
 
 @Injectable()
 export class MatchingService {
@@ -81,6 +116,7 @@ export class MatchingService {
     private readonly toxicityDetector: ToxicityDetector,
     private readonly fakeProfileDetector: FakeProfileDetector,
     private readonly enhancementService: MatchingEnhancementService,
+    private readonly deckCache: DeckCacheService,
   ) {}
 
   private validateUserId(userId: string) {
@@ -180,25 +216,46 @@ export class MatchingService {
     };
   }
 
+  /**
+   * The feed.
+   *
+   * Two paths, one set of rules:
+   *
+   *  - **Deck path** (audit B4 + §4.8) — when Redis is configured the feed is
+   *    served from a per-user ranked deck. The expensive part of the feed is
+   *    the compatibility scoring: ~12 queries per candidate, measured at
+   *    ~3.4 s per candidate against the remote Postgres. The deck stores the
+   *    candidate order *and* the computed score, so a candidate is scored
+   *    ONCE instead of once per request.
+   *  - **Database path** — the original implementation, unchanged. It is the
+   *    fallback whenever Redis is not configured, is unreachable, or the deck
+   *    cannot answer the request.
+   *
+   * Both paths run through the same query builder, so a cached candidate can
+   * never be visible under rules that a fresh query would have rejected.
+   */
   async getFeed(userId: string, page = 1, limit = 20) {
     this.validateUserId(userId);
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
 
-    // ---------------------------------------------------------------------
-    // Exclusion sets (audit B1 + B2)
-    //
-    // These used to be materialised in Node: every like, every pass and
-    // every block of the requesting user was loaded with an unbounded
-    // `find()` (no `take`) and spliced into a `NOT IN (:...excludeIds)`
-    // list. A user with 5,000 swipes produced a 5,000-parameter query — and
-    // a full array materialisation — on every feed page and every refresh.
-    //
-    // They are now anti-joins: the planner evaluates them as indexed
-    // `NOT EXISTS` probes inside the database, so nothing unbounded is ever
-    // loaded into memory or sent over the wire.
-    // ---------------------------------------------------------------------
+    const ctx = await this.resolveFeedContext(userId);
 
+    if (this.deckCache.enabled) {
+      const served = await this.serveFromDeck(ctx, page, limit);
+      if (served) return served;
+    }
+
+    return await this.serveFromDatabase(ctx, page, limit);
+  }
+
+  /**
+   * Resolve everything the feed needs that does not depend on the page.
+   *
+   * The deck path and the database path share this, so a cached deck is
+   * always filtered by exactly the same rules as a freshly computed one.
+   */
+  private async resolveFeedContext(userId: string): Promise<FeedContext> {
     const pref = await this.prefRepo.findOne({ where: { userId } });
     const ageMin = pref?.ageMin ?? 18;
     const ageMax = pref?.ageMax ?? 50;
@@ -232,6 +289,51 @@ export class MatchingService {
     const radiusKm = Number(pref?.maxDistanceKm ?? 50);
     const applyDistanceFilter =
       !!distanceOrigin && !pref?.globalDiscovery && Number.isFinite(radiusKm) && radiusKm > 0;
+
+    const sub = await this.subscriptionRepo.findOne({
+      where: { userId, status: 'active' },
+      relations: ['plan'],
+    });
+    const isPremium = !!sub && sub.plan?.name !== 'free';
+
+    const activeBoost = await this.boostRepo.findOne({
+      where: { userId, isActive: true, expiresAt: MoreThan(now) },
+    });
+
+    return {
+      userId,
+      pref,
+      myProfile,
+      distanceOrigin,
+      radiusKm,
+      applyDistanceFilter,
+      isPremium,
+      maxDobStr,
+      minDobStr,
+      activeBoost,
+    };
+  }
+
+  /**
+   * The candidate query.
+   *
+   * Every hard filter lives here — age range, gender, distance, block/like/
+   * pass exclusions, account state and the premium-only filters. It has
+   * three callers:
+   *
+   *  - the database path (the whole candidate set),
+   *  - the deck refill (the same query over a larger window),
+   *  - the stale-queue guard (the same query, restricted to the ids that are
+   *    already in the deck).
+   *
+   * Because all three go through this one builder, a cached candidate can
+   * never be visible under rules that a fresh query would have rejected.
+   */
+  private buildCandidateQuery(
+    ctx: FeedContext,
+    opts: { ids?: string[]; excludeIds?: string[]; order?: boolean } = {},
+  ) {
+    const { userId, pref } = ctx;
 
     let qb = this.userRepo
       .createQueryBuilder('u')
@@ -269,22 +371,36 @@ export class MatchingService {
         { selfId: userId },
       )
       .andWhere('u.status = :status', { status: 'active' })
-      .andWhere('u.dateOfBirth <= :maxDob', { maxDob: maxDobStr })
-      .andWhere('u.dateOfBirth >= :minDob', { minDob: minDobStr })
+      .andWhere('u.dateOfBirth <= :maxDob', { maxDob: ctx.maxDobStr })
+      .andWhere('u.dateOfBirth >= :minDob', { minDob: ctx.minDobStr })
       .andWhere('u.incognitoMode = :incognito', { incognito: false });
+
+    // The stale-queue guard: the very same query, restricted to the
+    // candidates that are already in the deck.
+    if (opts.ids?.length) {
+      qb = qb.andWhere('u.id IN (:...candidateIds)', { candidateIds: opts.ids });
+    }
+
+    // Candidates that are already in the deck must not be handed out a
+    // second time when the deck is topped up from the database. Unlike the
+    // unbounded exclusion sets of fix #6 this list is bounded by
+    // DECK_SIZE (100).
+    if (opts.excludeIds?.length) {
+      qb = qb.andWhere('u.id NOT IN (:...excludedIds)', { excludedIds: opts.excludeIds });
+    }
 
     // The distance preference used to be ignored entirely — users saw (and
     // were seen by) people outside their radius. `ST_DWithin` is an indexed
     // pre-filter on the GIST index over profiles.location.
     // Candidates who never shared a location are kept (their distance is
     // simply unknown) instead of silently disappearing from every feed.
-    if (applyDistanceFilter && distanceOrigin) {
+    if (ctx.applyDistanceFilter && ctx.distanceOrigin) {
       qb = qb.andWhere(
         `(p."location" IS NULL OR ST_DWithin(p."location", ST_SetSRID(ST_MakePoint(:originLng, :originLat), 4326)::geography, :radiusMeters))`,
         {
-          originLng: distanceOrigin.lng,
-          originLat: distanceOrigin.lat,
-          radiusMeters: radiusKm * 1000,
+          originLng: ctx.distanceOrigin.lng,
+          originLat: ctx.distanceOrigin.lat,
+          radiusMeters: ctx.radiusKm * 1000,
         },
       );
     }
@@ -293,13 +409,7 @@ export class MatchingService {
       qb = qb.andWhere('u.gender = :gender', { gender: pref.showMe });
     }
 
-    const sub = await this.subscriptionRepo.findOne({
-      where: { userId, status: 'active' },
-      relations: ['plan'],
-    });
-    const isPremium = !!sub && sub.plan?.name !== 'free';
-
-    if (pref?.showVerifiedOnly && isPremium) {
+    if (pref?.showVerifiedOnly && ctx.isPremium) {
       // `p` is already joined on profiles.userId, so this is a predicate on a
       // row the query already has. It used to load EVERY verified profile's
       // userId into memory and send it as an IN(...) list — a full-table
@@ -307,7 +417,7 @@ export class MatchingService {
       qb = qb.andWhere('p."verified" = :verified', { verified: true });
     }
 
-    if (pref?.relationshipGoal && pref.relationshipGoal !== 'any' && isPremium) {
+    if (pref?.relationshipGoal && pref.relationshipGoal !== 'any' && ctx.isPremium) {
       // Same as above: the relationship goal lives on the joined profile row,
       // so there is no need to materialise every matching profile id.
       qb = qb.andWhere('p."relationshipGoal" = :relationshipGoal', {
@@ -315,87 +425,201 @@ export class MatchingService {
       });
     }
 
-    if (pref?.showProfilesWithPhotosOnly && isPremium) {
+    if (pref?.showProfilesWithPhotosOnly && ctx.isPremium) {
       // An indexed EXISTS against the candidate's own profile instead of a
       // full scan of the photos table (IDX_photos_profile on photos.profileId).
       qb = qb.andWhere('EXISTS (SELECT 1 FROM "photos" ph WHERE ph."profileId" = p.id)');
     }
 
-    if (pref?.passportEnabled && pref.passportLatitude != null && pref.passportLongitude != null) {
-      // The location lives on `profiles`, not on `users` — the old query used
-      // `u.longitude`/`u.latitude`, which does not exist and made every
-      // passport-enabled feed request fail with a 500.
-      //
-      // The expression is selected under an alias and ordered by that alias:
-      // TypeORM resolves a raw ORDER BY expression as `alias.property`, which
-      // fails for a function call — and it breaks the paginated "distinct ids"
-      // query TypeORM builds for joins.
-      qb = qb
-        .addSelect(
-          `ST_Distance(
-            p."location",
-            ST_SetSRID(ST_MakePoint(:passportLng, :passportLat), 4326)::geography
-          )`,
-          'passport_distance',
-        )
-        .orderBy('passport_distance', 'ASC')
-        // Tiebreaker so rows at the same distance still have a stable order
-        // and pagination cannot repeat or skip a candidate.
-        .addOrderBy('u.dateOfBirth', 'DESC');
-      qb.setParameters({
-        passportLng: Number(pref.passportLongitude),
-        passportLat: Number(pref.passportLatitude),
-      });
-    } else {
-      // The feed had NO ORDER BY at all unless passport mode was on, so
-      // LIMIT/OFFSET pagination walked an arbitrary order: the same user
-      // could show up on two pages, or on none, and a refresh reshuffled the
-      // deck. Ordering by dateOfBirth DESC makes the pagination deterministic
-      // and is served straight from IDX_users_feed_dob (or IDX_users_feed when
-      // a gender filter is present), so it costs no extra sort.
-      //
-      // NB: orderBy() takes an alias.property path, not a raw SQL fragment —
-      // `u."dateOfBirth"` is looked up as a property named `"dateOfBirth"`
-      // and blows up with "Cannot read properties of undefined".
-      qb = qb.orderBy('u.dateOfBirth', 'DESC');
+    if (opts.order !== false) {
+      if (pref?.passportEnabled && pref.passportLatitude != null && pref.passportLongitude != null) {
+        // The location lives on `profiles`, not on `users` — the old query used
+        // `u.longitude`/`u.latitude`, which does not exist and made every
+        // passport-enabled feed request fail with a 500.
+        //
+        // The expression is selected under an alias and ordered by that alias:
+        // TypeORM resolves a raw ORDER BY expression as `alias.property`, which
+        // fails for a function call — and it breaks the paginated "distinct ids"
+        // query TypeORM builds for joins.
+        qb = qb
+          .addSelect(
+            `ST_Distance(
+              p."location",
+              ST_SetSRID(ST_MakePoint(:passportLng, :passportLat), 4326)::geography
+            )`,
+            'passport_distance',
+          )
+          .orderBy('passport_distance', 'ASC')
+          // Tiebreaker so rows at the same distance still have a stable order
+          // and pagination cannot repeat or skip a candidate.
+          .addOrderBy('u.dateOfBirth', 'DESC');
+        qb.setParameters({
+          passportLng: Number(pref.passportLongitude),
+          passportLat: Number(pref.passportLatitude),
+        });
+      } else {
+        // The feed had NO ORDER BY at all unless passport mode was on, so
+        // LIMIT/OFFSET pagination walked an arbitrary order: the same user
+        // could show up on two pages, or on none, and a refresh reshuffled the
+        // deck. Ordering by dateOfBirth DESC makes the pagination deterministic
+        // and is served straight from IDX_users_feed_dob (or IDX_users_feed when
+        // a gender filter is present), so it costs no extra sort.
+        //
+        // NB: orderBy() takes an alias.property path, not a raw SQL fragment —
+        // `u."dateOfBirth"` is looked up as a property named `"dateOfBirth"`
+        // and blows up with "Cannot read properties of undefined".
+        qb = qb.orderBy('u.dateOfBirth', 'DESC');
+      }
     }
 
-    const activeBoost = await this.boostRepo.findOne({
-      where: { userId, isActive: true, expiresAt: MoreThan(new Date()) },
-    });
+    return qb;
+  }
 
-    const users = await qb
+  /**
+   * Serve a page straight from the database.
+   *
+   * This is the original implementation, unchanged, and it is also the
+   * fallback whenever the deck cannot answer the request.
+   */
+  private async serveFromDatabase(ctx: FeedContext, page: number, limit: number) {
+    const users = await this.buildCandidateQuery(ctx)
       .skip((page - 1) * limit)
       .take(limit)
       .getMany();
 
-    const userIds = users.map((u) => u.id);
-    // Only users on THIS page can be reordered by a boost, so the lookup is
-    // scoped to them. It used to scan every active boost in the whole table
-    // on every feed request, purely to test membership of 20 ids.
-    const boostedUserIds =
-      activeBoost && userIds.length > 0
-        ? (
-            await this.boostRepo.find({
-              where: {
-                userId: In(userIds),
-                isActive: true,
-                expiresAt: MoreThan(new Date()),
-              },
-              select: ['userId'],
-            })
-          ).map((b) => b.userId)
-        : [];
+    const { candidates, myInterestIds } = await this.hydrateCandidates(ctx, users);
+    const enriched = await this.scoreCandidates(ctx.userId, candidates);
+    const ranked = await this.rankCandidates(ctx, enriched, myInterestIds);
 
-    const sortedUserIds = [...userIds].sort((a, b) => {
-      const aBoosted = boostedUserIds.includes(a) ? 1 : 0;
-      const bBoosted = boostedUserIds.includes(b) ? 1 : 0;
-      return bBoosted - aBoosted;
-    });
+    return {
+      candidates: ranked,
+      meta: { page, limit, hasMore: users.length === limit },
+    };
+  }
+
+  /**
+   * Serve a page from the cached deck.
+   *
+   * Returns null when the deck cannot answer the request, in which case the
+   * caller falls back to the database.
+   */
+  private async serveFromDeck(ctx: FeedContext, page: number, limit: number) {
+    const offset = (page - 1) * limit;
+    // Read a few candidates beyond the page so the stale-queue guard can
+    // drop invisible candidates without leaving the page short.
+    const windowSize = limit + DeckCacheService.STALE_BUFFER;
+
+    let window = await this.deckCache.getWindow(ctx.userId, offset, windowSize);
+    if (window.ids.length === 0) {
+      // Cold deck — fill it from the database and try again.
+      await this.refillDeck(ctx);
+      window = await this.deckCache.getWindow(ctx.userId, offset, windowSize);
+      if (window.ids.length === 0) return null;
+    }
+
+    // ---- stale-queue guard (audit §4.8) --------------------------------
+    // The deck is only ever a hint. A cached candidate may have become
+    // invisible since it was cached: the viewer may have liked/passed/blocked
+    // them, they may have blocked the viewer, their account may have been
+    // deactivated, or the viewer may have changed their preferences. Every
+    // cached candidate is therefore re-validated with the very same query —
+    // and the very same filters — that produced it.
+    let visible = await this.filterVisible(ctx, window.ids);
+    let stale = window.ids.filter((id) => !visible.has(id));
+    if (stale.length > 0) {
+      await this.deckCache.removeCandidates(ctx.userId, stale);
+    }
+
+    let servedIds = window.ids.filter((id) => visible.has(id)).slice(0, limit);
+    if (servedIds.length === 0) {
+      // Everything in the window is stale — start the deck over.
+      await this.refillDeck(ctx);
+      window = await this.deckCache.getWindow(ctx.userId, offset, windowSize);
+      if (window.ids.length === 0) return null;
+
+      visible = await this.filterVisible(ctx, window.ids);
+      stale = window.ids.filter((id) => !visible.has(id));
+      if (stale.length > 0) {
+        await this.deckCache.removeCandidates(ctx.userId, stale);
+      }
+
+      servedIds = window.ids.filter((id) => visible.has(id)).slice(0, limit);
+      if (servedIds.length === 0) return null;
+    }
+
+    const users = await this.loadUsers(servedIds);
+    const { candidates, myInterestIds } = await this.hydrateCandidates(ctx, users);
+    const enriched = await this.scoreCandidates(ctx.userId, candidates, window.payloads);
+    const ranked = await this.rankCandidates(ctx, enriched, myInterestIds);
+
+    return {
+      candidates: ranked,
+      meta: { page, limit, hasMore: users.length === limit },
+    };
+  }
+
+  /**
+   * Refill the deck from the database.
+   *
+   * The query is the *same* candidate query the database path uses, so the
+   * deck can never contain a candidate the database would have rejected.
+   *
+   * The candidates are NOT scored here: scoring is ~3.4 s per candidate, so
+   * it is paid lazily — the first time a candidate is actually served — and
+   * then cached for the lifetime of the deck.
+   */
+  private async refillDeck(ctx: FeedContext): Promise<void> {
+    try {
+      const users = await this.buildCandidateQuery(ctx)
+        .skip(0)
+        .take(DeckCacheService.DECK_SIZE)
+        .getMany();
+
+      await this.deckCache.replaceDeck(ctx.userId, users.map((u) => u.id));
+    } catch {
+      // A failed refill must never break the feed — the database path is
+      // still there as a fallback.
+    }
+  }
+
+  /**
+   * The stale-queue guard (audit §4.8).
+   *
+   * Re-validates cached candidates against the database. It runs the very
+   * same query — and therefore the very same filters — that produced the
+   * deck, restricted to the ids that are in it.
+   */
+  private async filterVisible(ctx: FeedContext, ids: string[]): Promise<Set<string>> {
+    if (ids.length === 0) return new Set<string>();
+
+    const rows = await this.buildCandidateQuery(ctx, { ids, order: false }).getMany();
+    return new Set(rows.map((r) => r.id));
+  }
+
+  /** Load the users of a page, preserving the order of `ids`. */
+  private async loadUsers(ids: string[]): Promise<User[]> {
+    if (ids.length === 0) return [];
+
+    const users = await this.userRepo.find({ where: { id: In(ids) } });
+    const byId = new Map(users.map((u) => [u.id, u]));
+
+    // The deck order is the ranking — the database returns rows in whatever
+    // order the planner finds cheapest.
+    return ids.map((id) => byId.get(id)).filter((u): u is User => !!u);
+  }
+
+  /**
+   * Load the profiles, photos and interests for a page of candidates and
+   * redact them.
+   *
+   * One set of batch queries for the whole page — no per-candidate queries.
+   */
+  private async hydrateCandidates(ctx: FeedContext, users: User[]) {
+    const userIds = users.map((u) => u.id);
 
     const profiles =
-      sortedUserIds.length > 0
-        ? await this.profileRepo.find({ where: { userId: In(sortedUserIds) } })
+      userIds.length > 0
+        ? await this.profileRepo.find({ where: { userId: In(userIds) } })
         : [];
     const profileIds = profiles.map((p) => p.id);
     const photos =
@@ -415,9 +639,16 @@ export class MatchingService {
         ? await this.interestRepo.find({ where: { id: In(interestIds) } })
         : [];
 
+    // NOTE (known issue, tracked for remediation step #9): the viewer's own
+    // interests are never loaded here — `profileInterests` only contains the
+    // *candidates'* interests, so the filter below can never match the
+    // viewer's profile id and the interest-overlap term of the ranking is
+    // always 0. The behaviour is preserved exactly as it is today; the fix
+    // belongs with the two-way preference filtering in step #9, where the
+    // viewer's interests are loaded anyway.
     const myInterestIds = new Set(
       profileInterests
-        .filter((pi) => pi.profileId === myProfile?.id)
+        .filter((pi) => pi.profileId === ctx.myProfile?.id)
         .map((pi) => pi.interestId),
     );
 
@@ -438,7 +669,7 @@ export class MatchingService {
       }
     }
 
-    const candidates = sortedUserIds
+    const candidates = userIds
       .filter((uid) => profileMap.has(uid)) // skip users with no profile row (unshowable)
       .map((uid) => {
         const u = users.find((usr) => usr.id === uid)!;
@@ -449,12 +680,12 @@ export class MatchingService {
         // The radius was already enforced by the database; this only turns the
         // already-filtered page into a coarse bucket for the UI.
         const distanceKm =
-          distanceOrigin &&
+          ctx.distanceOrigin &&
           profile?.latitude != null &&
           profile?.longitude != null
             ? haversineDistanceKm(
-                distanceOrigin.lat,
-                distanceOrigin.lng,
+                ctx.distanceOrigin.lat,
+                ctx.distanceOrigin.lng,
                 Number(profile.latitude),
                 Number(profile.longitude),
               )
@@ -475,8 +706,35 @@ export class MatchingService {
         };
       });
 
+    return { candidates, myInterestIds };
+  }
+
+  /**
+   * Score the candidates.
+   *
+   * The compatibility engine runs ~12 queries per candidate, which is by far
+   * the most expensive part of the feed. The deck caches the result per
+   * candidate, so a candidate is scored ONCE and then reused until the deck
+   * expires — instead of being re-scored on every single request.
+   */
+  private async scoreCandidates(
+    userId: string,
+    candidates: FeedCandidate[],
+    cachedPayloads?: Map<string, DeckPayload>,
+  ) {
+    const fresh = new Map<string, DeckPayload>();
+
     const enriched = await Promise.all(
       candidates.map(async (c) => {
+        const cached = cachedPayloads?.get(c.user.id);
+        if (cached && cached.compatibility !== undefined) {
+          return {
+            ...c,
+            compatibility: cached.compatibility as CompatibilityResult,
+            overallScore: cached.overallScore,
+          };
+        }
+
         try {
           const compatibility = await this.compatibilityEngine.score(userId, c.user.id);
           const overallScore = await this.enhancementService.calculateOverallScore(
@@ -484,12 +742,49 @@ export class MatchingService {
             c.user.id,
             compatibility.overallScore,
           );
+          fresh.set(c.user.id, { compatibility, overallScore });
           return { ...c, compatibility, overallScore };
         } catch {
           return c;
         }
       }),
     );
+
+    // Remember the freshly computed scores so the next request is free.
+    // A no-op when Redis is not configured.
+    if (fresh.size > 0) {
+      await this.deckCache.setPayloads(userId, fresh);
+    }
+
+    return enriched;
+  }
+
+  /**
+   * Rank the page: boosted profiles first, then by the blended score.
+   */
+  private async rankCandidates(
+    ctx: FeedContext,
+    enriched: FeedCandidate[],
+    myInterestIds: Set<string>,
+  ) {
+    const userIds = enriched.map((c) => c.user.id);
+
+    // Only users on THIS page can be reordered by a boost, so the lookup is
+    // scoped to them. It used to scan every active boost in the whole table
+    // on every feed request, purely to test membership of 20 ids.
+    const boostedUserIds =
+      ctx.activeBoost && userIds.length > 0
+        ? (
+            await this.boostRepo.find({
+              where: {
+                userId: In(userIds),
+                isActive: true,
+                expiresAt: MoreThan(new Date()),
+              },
+              select: ['userId'],
+            })
+          ).map((b) => b.userId)
+        : [];
 
     const candidateUserIds = enriched.map((c) => c.user.id);
     const candidateSubs =
@@ -536,10 +831,7 @@ export class MatchingService {
       return bScore - aScore;
     });
 
-    return {
-      candidates: enriched,
-      meta: { page, limit, hasMore: users.length === limit },
-    };
+    return enriched;
   }
 
   /**
@@ -731,6 +1023,12 @@ export class MatchingService {
       });
     }
 
+    // The target is no longer a candidate for the viewer — drop them from
+    // the cached deck (audit §4.8). The stale-queue guard would drop them
+    // anyway, but removing them keeps the deck small and makes the next
+    // page start immediately after the candidate that was just swiped.
+    await this.deckCache.removeCandidate(likerId, likedId);
+
     return { liked: true, matched: false };
   }
 
@@ -761,6 +1059,9 @@ export class MatchingService {
         : undefined,
       targetGender: passedUser?.gender,
     });
+
+    // The passed candidate leaves the viewer's deck (audit §4.8).
+    await this.deckCache.removeCandidate(passerId, passedId);
 
     return { passed: true };
   }
@@ -839,6 +1140,9 @@ export class MatchingService {
       });
     }
 
+    // The target is no longer a candidate for the viewer (audit §4.8).
+    await this.deckCache.removeCandidate(likerId, likedId);
+
     return { superLiked: true, matched: false };
   }
 
@@ -878,11 +1182,15 @@ export class MatchingService {
         lastLike.createdAt.toISOString().split('T')[0],
         lastLike.isSuperLike ? 'superLikesGiven' : 'likesGiven',
       );
+      // The undone candidate is visible again — drop the deck so it is
+      // rediscovered instead of waiting for the deck to expire.
+      await this.deckCache.invalidate(userId);
       return { undone: true, action: 'like' };
     }
 
     if (lastPass) {
       await this.passRepo.remove(lastPass);
+      await this.deckCache.invalidate(userId);
       return { undone: true, action: 'pass' };
     }
 
@@ -942,6 +1250,10 @@ export class MatchingService {
         }
       }
     }
+
+    // The rewound candidates are visible again — drop the deck so they are
+    // rediscovered instead of waiting for the deck to expire.
+    await this.deckCache.invalidate(userId);
 
     return { rewound: true, likesRemoved, passesRemoved, total: likesRemoved + passesRemoved };
   }
@@ -1141,6 +1453,11 @@ export class MatchingService {
     if (match.user1Id !== userId && match.user2Id !== userId)
       throw new BadRequestException('Not your match');
     await this.matchRepo.update(matchId, { isActive: false });
+
+    // An unmatched user is a candidate again — drop both decks so the
+    // candidate is rediscovered instead of waiting for the deck to expire.
+    await this.deckCache.invalidatePair(match.user1Id, match.user2Id);
+
     return { unmatched: true };
   }
 

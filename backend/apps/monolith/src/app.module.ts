@@ -15,6 +15,7 @@ import { AuditLogInterceptor } from './gateway/interceptors/audit-log.intercepto
 import { JwtAuthGuard } from './gateway/guards/jwt-auth.guard';
 import { EntitiesModule } from './entities.module';
 import { MonolithHealthModule } from './health/health.module';
+import { CacheModule } from './cache/redis.service';
 import {
   AdminFeatureModule,
   AuthFeatureModule,
@@ -54,6 +55,11 @@ import {
 
     LoggerLibModule,
     MonolithHealthModule,
+
+    // The Redis client (audit B4). It is optional: when REDIS_URL is not
+    // set every cache call is a no-op and the feed reads straight from
+    // Postgres.
+    CacheModule,
 
     RouterModule.register([
       { path: 'auth', module: AuthFeatureModule },

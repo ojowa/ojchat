@@ -91,6 +91,7 @@ npm run start:prod        # run the built app
 | `ADMIN_JWT_SECRET` | yes | separate secret for admin tokens |
 | `PORT` / `APP_PORT` | no | HTTP port, default `3000` |
 | `NODE_ENV` | no | `development` / `production` |
+| `REDIS_URL` | no | enables the candidate deck cache (audit B4): `redis://user:pass@host:port`. **Optional** — without it the feed reads straight from Postgres and behaves identically. Also accepts `REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD`/`REDIS_DB`. |
 | `EXPO_PUSH_TOKEN` | for prod | Expo push notifications |
 | `PAYSTACK_SECRET_KEY` / `PAYSTACK_PUBLIC_KEY` | for payments | |
 | `SMTP_*`, `FIREBASE_*`, `CLOUDINARY_*` | optional | see `libs/config/src/config.service.ts` |
@@ -124,3 +125,8 @@ Local development uses `.env` (loaded via `dotenv` in the monolith entrypoint).
   Neon **pooled** connection string. Vercel is serverless, so Socket.IO
   (calls), in-process `@Cron` jobs, and local `uploads/` are not durable; use
   external storage and an external scheduler/worker for those features.
+- **Caching (Vercel):** the candidate deck cache needs a *shared* Redis, not an
+  in-process one — serverless instances are ephemeral and there is more than
+  one of them. Provision Redis (Upstash via the Vercel Marketplace, or Redis
+  Cloud) and set `REDIS_URL`. Without it the app logs a warning and falls back
+  to Postgres; nothing breaks.

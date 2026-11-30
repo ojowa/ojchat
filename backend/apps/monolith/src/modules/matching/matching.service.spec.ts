@@ -11,6 +11,7 @@ import { CandidateGenerator } from './ai/candidate.generator';
 import { ToxicityDetector } from './ai/toxicity.detector';
 import { FakeProfileDetector } from './ai/fake-profile.detector';
 import { MatchingEnhancementService } from './matching-enhancement.service';
+import { DeckCacheService } from './deck-cache.service';
 import {
   Block,
   Boost,
@@ -132,7 +133,33 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
   let service: MatchingService;
   let repos: Record<string, any>;
   let eventEmitter: { emit: jest.Mock };
-  let enhancementService: { trackBehavior: jest.Mock; updateEloOnMatch: jest.Mock };
+  let enhancementService: {
+    trackBehavior: jest.Mock;
+    updateEloOnMatch: jest.Mock;
+    calculateOverallScore: jest.Mock;
+  };
+  let compatibilityEngine: { score: jest.Mock };
+
+  /**
+   * The deck cache (audit B4).
+   *
+   * `enabled` is false by default, which is what happens in production when
+   * REDIS_URL is not configured: every cache call is a no-op and the feed
+   * reads straight from the database.
+   */
+  let deckCache: {
+    enabled: boolean;
+    getWindow: jest.Mock;
+    replaceDeck: jest.Mock;
+    append: jest.Mock;
+    setPayloads: jest.Mock;
+    removeCandidate: jest.Mock;
+    removeCandidates: jest.Mock;
+    getAllIds: jest.Mock;
+    invalidatePair: jest.Mock;
+    invalidate: jest.Mock;
+    readPayloads: jest.Mock;
+  };
 
   // Result sets for the raw statements executed inside the transaction.
   let existingLikeRows: any[];
@@ -171,6 +198,29 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
     enhancementService = {
       trackBehavior: jest.fn().mockResolvedValue(undefined),
       updateEloOnMatch: jest.fn().mockResolvedValue(undefined),
+      calculateOverallScore: jest.fn().mockResolvedValue(0.5),
+    };
+    compatibilityEngine = {
+      score: jest.fn().mockResolvedValue({
+        overallScore: 50,
+        breakdown: {},
+        sharedInterests: [],
+        insights: [],
+      }),
+    };
+
+    deckCache = {
+      enabled: false,
+      getWindow: jest.fn().mockResolvedValue({ ids: [], payloads: new Map() }),
+      replaceDeck: jest.fn().mockResolvedValue(undefined),
+      append: jest.fn().mockResolvedValue(undefined),
+      setPayloads: jest.fn().mockResolvedValue(undefined),
+      removeCandidate: jest.fn().mockResolvedValue(undefined),
+      removeCandidates: jest.fn().mockResolvedValue(undefined),
+      getAllIds: jest.fn().mockResolvedValue([]),
+      invalidatePair: jest.fn().mockResolvedValue(undefined),
+      invalidate: jest.fn().mockResolvedValue(undefined),
+      readPayloads: jest.fn().mockResolvedValue(new Map()),
     };
 
     existingLikeRows = [];
@@ -230,14 +280,7 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
         { provide: MatchmakingEngine, useValue: {} },
         {
           provide: CompatibilityEngine,
-          useValue: {
-            score: jest.fn().mockResolvedValue({
-              overallScore: 50,
-              breakdown: {},
-              sharedInterests: [],
-              insights: [],
-            }),
-          },
+          useValue: compatibilityEngine,
         },
         { provide: ScamDetector, useValue: {} },
         { provide: IcebreakerGenerator, useValue: {} },
@@ -245,6 +288,7 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
         { provide: ToxicityDetector, useValue: {} },
         { provide: FakeProfileDetector, useValue: {} },
         { provide: MatchingEnhancementService, useValue: enhancementService },
+        { provide: DeckCacheService, useValue: deckCache },
       ],
     }).compile();
 
@@ -776,6 +820,180 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       // The old query filtered on isActive/expiresAt only — every active boost
       // on the platform was loaded to test the membership of 20 ids.
       expect(JSON.stringify(boostCall?.where)).toContain(TARGET_ID);
+    });
+  });
+
+  describe('getFeed() — the Redis deck cache (audit B4 + §4.8)', () => {
+    let qb: ReturnType<typeof qbMock>;
+
+    const allSql = () =>
+      [
+        ...qb.calls.where.map(([sql]: [string, any?]) => sql),
+        ...qb.calls.andWhere.map(([sql]: [string, any?]) => sql),
+      ].join('\n');
+
+    beforeEach(() => {
+      qb = qbMock([makeUser(TARGET_ID)]);
+      repos.User.createQueryBuilder = jest.fn(() => qb);
+      repos.Profile.findOne.mockResolvedValue(makeProfile(ACTOR_ID));
+      repos.Profile.find.mockResolvedValue([makeProfile(TARGET_ID)]);
+      repos.UserPreference.findOne.mockResolvedValue({
+        userId: ACTOR_ID,
+        ageMin: 18,
+        ageMax: 50,
+        maxDistanceKm: 50,
+        showMe: 'everyone',
+      });
+      deckCache.enabled = true;
+    });
+
+    it('falls back to the database when Redis is not configured', async () => {
+      deckCache.enabled = false;
+
+      await service.getFeed(ACTOR_ID);
+
+      expect(deckCache.getWindow).not.toHaveBeenCalled();
+      expect(deckCache.replaceDeck).not.toHaveBeenCalled();
+      // The database path is the original implementation.
+      expect(qb.skip).toHaveBeenCalledWith(0);
+      expect(qb.take).toHaveBeenCalledWith(20);
+    });
+
+    it('serves the deck without scoring the candidates again', async () => {
+      deckCache.getWindow.mockResolvedValue({
+        ids: [TARGET_ID],
+        payloads: new Map([
+          [
+            TARGET_ID,
+            { compatibility: { overallScore: 0.9, breakdown: {} }, overallScore: 0.95 },
+          ],
+        ]),
+      });
+
+      const result = await service.getFeed(ACTOR_ID);
+
+      // The compatibility engine is the expensive part of the feed (~12
+      // queries per candidate). A cached payload means it is not called.
+      expect(compatibilityEngine.score).not.toHaveBeenCalled();
+      expect(enhancementService.calculateOverallScore).not.toHaveBeenCalled();
+
+      expect(result.candidates).toHaveLength(1);
+      expect(result.candidates[0].overallScore).toBe(0.95);
+      expect((result.candidates[0].compatibility as any).overallScore).toBe(0.9);
+    });
+
+    it('scores only the candidates whose payload is not cached', async () => {
+      deckCache.getWindow.mockResolvedValue({
+        ids: [TARGET_ID],
+        payloads: new Map(),
+      });
+
+      await service.getFeed(ACTOR_ID);
+
+      expect(compatibilityEngine.score).toHaveBeenCalledTimes(1);
+      expect(compatibilityEngine.score).toHaveBeenCalledWith(ACTOR_ID, TARGET_ID);
+      // ...and the freshly computed score is written back to the cache.
+      expect(deckCache.setPayloads).toHaveBeenCalled();
+    });
+
+    it('re-validates every cached candidate against the database (stale-queue guard)', async () => {
+      deckCache.getWindow.mockResolvedValue({
+        ids: [TARGET_ID, STRANGER_ID],
+        payloads: new Map(),
+      });
+      // The guard query only sees the target — the stranger is no longer
+      // visible (blocked, swiped, deactivated, ...).
+      qb.getMany = jest.fn(async () => [makeUser(TARGET_ID)]);
+
+      const result = await service.getFeed(ACTOR_ID);
+
+      // The invisible candidate is dropped from the deck ...
+      expect(deckCache.removeCandidates).toHaveBeenCalledWith(ACTOR_ID, [STRANGER_ID]);
+      // ... and is not served.
+      expect(result.candidates.map((c: any) => c.user.id)).toEqual([TARGET_ID]);
+    });
+
+    it('runs the guard with exactly the same filters as the candidate query', async () => {
+      deckCache.getWindow.mockResolvedValue({
+        ids: [TARGET_ID],
+        payloads: new Map(),
+      });
+
+      await service.getFeed(ACTOR_ID);
+
+      const sql = allSql();
+      // The guard uses the same anti-joins, the same account-state filter
+      // and the same age window as the candidate query.
+      expect(sql).toContain(
+        'NOT EXISTS (SELECT 1 FROM "likes" l WHERE l."userId" = :selfId AND l."likedUserId" = u.id)',
+      );
+      expect(sql).toContain(
+        'NOT EXISTS (SELECT 1 FROM "blocks" b2 WHERE b2."blockedId" = :selfId AND b2."blockerId" = u.id)',
+      );
+      expect(sql).toContain('u.status = :status');
+      expect(sql).toContain('u.id IN (:...candidateIds)');
+    });
+
+    it('fills the deck from the database when it is cold', async () => {
+      deckCache.getWindow
+        .mockResolvedValueOnce({ ids: [], payloads: new Map() })
+        .mockResolvedValueOnce({ ids: [TARGET_ID], payloads: new Map() });
+
+      await service.getFeed(ACTOR_ID);
+
+      // The deck is filled with the candidate ids, in the order the database
+      // returned them.
+      expect(deckCache.replaceDeck).toHaveBeenCalledWith(ACTOR_ID, [TARGET_ID]);
+    });
+
+    it('never caches more than the deck size', async () => {
+      deckCache.getWindow.mockResolvedValue({
+        ids: [],
+        payloads: new Map(),
+      });
+
+      await service.getFeed(ACTOR_ID);
+
+      // The refill asks for a bounded window, not the whole table.
+      expect(qb.take).toHaveBeenCalledWith(DeckCacheService.DECK_SIZE);
+    });
+
+    it('removes the swiped candidate from the viewer deck', async () => {
+      await service.like(ACTOR_ID, TARGET_ID);
+      expect(deckCache.removeCandidate).toHaveBeenCalledWith(ACTOR_ID, TARGET_ID);
+
+      await service.pass(ACTOR_ID, TARGET_ID);
+      expect(deckCache.removeCandidate).toHaveBeenCalledWith(ACTOR_ID, TARGET_ID);
+
+      await service.superlike(ACTOR_ID, TARGET_ID);
+      expect(deckCache.removeCandidate).toHaveBeenCalledWith(ACTOR_ID, TARGET_ID);
+    });
+
+    it('invalidates both decks when a match is ended', async () => {
+      repos.Match.findOne.mockResolvedValue({
+        id: 'match-1',
+        user1Id: ACTOR_ID,
+        user2Id: TARGET_ID,
+      });
+
+      await service.unmatch(ACTOR_ID, 'match-1');
+
+      expect(deckCache.invalidatePair).toHaveBeenCalledWith(ACTOR_ID, TARGET_ID);
+    });
+
+    it('drops the deck when a swipe is undone', async () => {
+      repos.Like.findOne.mockResolvedValue({
+        id: 'like-1',
+        userId: ACTOR_ID,
+        likedUserId: TARGET_ID,
+        createdAt: new Date('2026-01-01'),
+        isSuperLike: false,
+      });
+      repos.Pass.findOne.mockResolvedValue(null);
+
+      await service.undo(ACTOR_ID);
+
+      expect(deckCache.invalidate).toHaveBeenCalledWith(ACTOR_ID);
     });
   });
 });

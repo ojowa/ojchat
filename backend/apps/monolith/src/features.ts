@@ -12,6 +12,7 @@ import { UsersService } from './modules/users/users.service';
 // matching
 import { MatchingController } from './modules/matching/matching.controller';
 import { MatchingService } from './modules/matching/matching.service';
+import { DeckCacheService } from './modules/matching/deck-cache.service';
 import { MatchingEnhancementService } from './modules/matching/matching-enhancement.service';
 import { CompatibilityEngine } from './modules/matching/ai/compatibility.engine';
 import { CandidateGenerator } from './modules/matching/ai/candidate.generator';
@@ -78,7 +79,7 @@ export class AuthFeatureModule {}
 
 @Module({
   controllers: [UsersController],
-  providers: [UsersService],
+  providers: [UsersService, DeckCacheService],
 })
 export class UsersFeatureModule {}
 
@@ -98,8 +99,9 @@ export class UsersFeatureModule {}
     FakeProfileDetector,
     MatchEventsHandler,
     MomentCronService,
+    DeckCacheService,
   ],
-  exports: [MatchingEnhancementService],
+  exports: [MatchingEnhancementService, DeckCacheService],
 })
 export class MatchingFeatureModule {}
 
