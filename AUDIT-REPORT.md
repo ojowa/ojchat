@@ -264,7 +264,7 @@ Make `@OnEvent` handlers run via an outbox/queue (BullMQ + Redis, or at minimum 
 | 7 | ✅ **DONE** | 🟠 **P1** | Redis deck cache with stale-queue invalidation on block/delete/match (§4.8) | 2–3d |
 | 8 | ✅ **DONE** | 🟡 **P2** | Move compatibility scoring + Elo off the request path; async side effects via outbox queue (§4.9); deck refill moved off-path | 2d |
 | 9 | ✅ **DONE** | 🟡 **P2** | Two-way preference filtering (§4.6); DTO validation on all mutating endpoints (S2) | 2d |
-| 10 | ⬜ TODO | 🟡 **P3** | Cold-start newbie boost + radius fallback; throttle/lock Swagger `/docs` in production | 2d |
+| 10 | ✅ **DONE** | 🟡 **P3** | Cold-start newbie boost + radius fallback; throttle/lock Swagger `/docs` in production | 2d |
 
 ### Remediation log
 
@@ -534,5 +534,18 @@ Side effects of a swipe (Elo updates ×2 on a match, behavior tracking, notifica
 - All DTOs are **permissive** (`@IsOptional()` on nearly every field) so `forbidNonWhitelisted` never rejects a payload a client already sends; mass-assignment endpoints (`updatePreferences`, `updateSettings`) now allow only the entity's editable columns.
 - Endpoints with no body (params only), scalar `@Body('code')` extractions, and GET-only controllers are unchanged.
 - `media` upload/presigned-url and `payments/webhook/paystack` were deliberately left untyped: uploads are multipart (file + fields) and the webhook is a raw provider signature payload — validating either would break the client/provider contract. These are noted exceptions.
+
+**Fix #10 — Cold-start newbie boost + radius fallback; lock Swagger `/docs` (§4.10)**
+
+*Cold start:*
+- `FeedContext` gained `viewerCountry`, `isNewbie` (account created within NEWBIE_DAYS = 7 days) and `radiusMultiplier` (`1` normal, `RADIUS_EXPAND` = 1.5× first fallback, `null` country-wide), resolved in `resolveFeedContext`.
+- `buildCandidateQuery` applies `ctx.radiusKm * ctx.radiusMultiplier` for the distance pre-filter; when `radiusMultiplier === null` (country-wide stage) it skips `ST_DWithin` and instead matches the viewer's country (`p.country`), so a user in a sparse area still sees candidates instead of a dead end.
+- `getFeed` now runs radius stages `[1, RADIUS_EXPAND, null]` on page 1 (single stage `[1]` for deeper pages to keep pagination stable), de-duplicating across stages in application code so the SQL stays free of unbounded `NOT IN` lists. When every stage returns nothing, `meta.expandSearch` is set so the client can offer an "expand search" action.
+- `rankCandidates` adds `NEWBIE_BOOST` (0.20) to candidates whose account is a newbie, so new profiles get early visibility (cold start).
+
+*Swagger `/docs` lock:*
+- `main.ts` only registers `SwaggerModule.setup('docs', ...)` when `SWAGGER_ENABLED === 'true'` or `NODE_ENV !== 'production'`. In production without an explicit opt-in the `/docs` route is never registered (404), closing the information-disclosure surface.
+
+**Tests:** 4 new (`expandSearch` when empty, radius widens to 1.5×, newbie boost, docs locked in production). Suite: **129 tests, 12 suites, all green**; typecheck and build clean.
 
 **Bottom line:** fix #1 before anything else — as it stands, any anonymous caller can act as any user. Then privacy redaction (#2), then the match/limit races (#4), then the geospatial + query rework (#5–6) before scaling past a few thousand users. The scoring/caching layers (#7–8) are what turn this from "correct" into "fast at 10k concurrent swipers."

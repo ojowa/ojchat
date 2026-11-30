@@ -137,7 +137,16 @@ export async function createApp(expressInstance?: Express): Promise<NestExpressA
     .build();
 
   const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('docs', app, document);
+
+  // Fix #10 (§4.10): lock Swagger `/docs` in production. Docs are available
+  // locally / in staging, and in production only when SWAGGER_ENABLED=true is
+  // explicitly set. Otherwise the `/docs` route is never registered so it
+  // returns 404 instead of exposing the API surface.
+  const isProduction = process.env.NODE_ENV === 'production';
+  const swaggerEnabled = process.env.SWAGGER_ENABLED === 'true' || !isProduction;
+  if (swaggerEnabled) {
+    SwaggerModule.setup('docs', app, document);
+  }
 
   app.use((err: unknown, req: Request, res: Response, next: NextFunction) => {
     if (res.headersSent) {

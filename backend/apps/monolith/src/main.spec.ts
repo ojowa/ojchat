@@ -33,4 +33,14 @@ describe('main.ts middleware ordering', () => {
   it('allows the admin-web origin', () => {
     expect(source).toContain("'https://ojchat.vercel.app'");
   });
+
+  it('locks Swagger /docs behind an explicit opt-in in production', () => {
+    const swaggerEnabledIndex = source.indexOf("const swaggerEnabled =");
+    const ifIndex = source.indexOf('if (swaggerEnabled) {');
+    const docsSetupIndex = source.indexOf("SwaggerModule.setup('docs', app, document)");
+
+    expect(swaggerEnabledIndex).toBeGreaterThan(-1);
+    expect(ifIndex).toBeGreaterThan(swaggerEnabledIndex);
+    expect(docsSetupIndex).toBeGreaterThan(ifIndex);
+  });
 });

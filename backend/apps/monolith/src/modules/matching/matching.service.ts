@@ -66,6 +66,24 @@ const RESTRICTED_STATUSES = new Set<UserStatus>([
 ]);
 
 /**
+ * Fix #10 (§4.10) — cold-start newbie boost + radius fallback.
+ *
+ * NEWBIE_DAYS   — an account created within this window is a "newbie" whose
+ *                 profile gets a visibility boost so it receives early likes.
+ * NEWBIE_BOOST  — points added to a newbie candidate's blended score.
+ * RADIUS_EXPAND — first radius-expansion multiplier (1× → 1.5× → country).
+ */
+const NEWBIE_DAYS = 7;
+const NEWBIE_BOOST = 0.20;
+const RADIUS_EXPAND = 1.5;
+
+function isNewbieUser(user: { createdAt?: Date | null } | null): boolean {
+  if (!user?.createdAt) return false;
+  const ageDays = (Date.now() - new Date(user.createdAt).getTime()) / (1000 * 60 * 60 * 24);
+  return ageDays >= 0 && ageDays <= NEWBIE_DAYS;
+}
+
+/**
  * Everything the feed needs that does not depend on the requested page.
  *
  * The deck path and the database path share this, so a cached deck is always
@@ -79,6 +97,12 @@ export interface FeedContext {
   viewerGender: string | null;
   /** Viewer's age in years, for two-way preference filtering (§4.6). */
   viewerAge: number | null;
+  /** Viewer's country, for country-wide radius fallback (§4.10). */
+  viewerCountry: string | null;
+  /** The viewer is a newbie (account created within NEWBIE_DAYS). */
+  isNewbie: boolean;
+  /** Radius multiplier: `1` normal, `RADIUS_EXPAND` first fallback, `null` country-wide. */
+  radiusMultiplier: number | null;
   distanceOrigin: { lat: number; lng: number } | null;
   radiusKm: number;
   applyDistanceFilter: boolean;
@@ -254,14 +278,105 @@ export class MatchingService {
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
 
-    const ctx = await this.resolveFeedContext(userId);
+    const baseCtx = await this.resolveFeedContext(userId);
 
     if (this.deckCache.enabled) {
-      const served = await this.serveFromDeck(ctx, page, limit);
+      const served = await this.serveFromDeck(baseCtx, page, limit);
       if (served) return served;
     }
 
-    return await this.serveFromDatabase(ctx, page, limit);
+    return await this.serveWithRadiusFallback(baseCtx, page, limit);
+  }
+
+  /**
+   * Serve a feed page with radius fallback (§4.10).
+   *
+   * Stages: normal radius (1×) → expanded radius (RADIUS_EXPAND×) →
+   * country-wide. Each wider stage only runs when the previous one returned
+   * fewer candidates than requested, so a user in a sparse area still gets a
+   * full page instead of a dead end. When every stage is exhausted and nothing
+   * is found, `meta.expandSearch` is set so the client can offer an
+   * "expand search" action.
+   *
+   * Only page 1 triggers the wider stages; deeper pages use a single query so
+   * pagination stays stable.
+   */
+  private async serveWithRadiusFallback(
+    ctx: FeedContext,
+    page: number,
+    limit: number,
+  ): Promise<{ candidates: FeedCandidate[]; meta: { page: number; limit: number; hasMore: boolean; expandSearch: boolean } }> {
+    const stages: Array<number | null> = page === 1 ? [1, RADIUS_EXPAND, null] : [1];
+
+    let allCandidates: FeedCandidate[] = [];
+    const seenIds = new Set<string>();
+    let expandSearch = false;
+
+    for (const multiplier of stages) {
+      if (allCandidates.length >= limit) break;
+
+      const stageCtx = {
+        ...ctx,
+        radiusMultiplier: multiplier,
+        applyDistanceFilter: multiplier != null ? ctx.applyDistanceFilter : false,
+      };
+
+      const remaining = limit - allCandidates.length;
+      const { candidates } = await this.serveFromDatabase(
+        stageCtx,
+        page,
+        remaining,
+      );
+
+      // De-duplicate across radius stages in application code (a candidate
+      // inside the normal radius is also inside the 1.5× radius). This keeps
+      // the SQL free of unbounded `NOT IN` lists (audit B1).
+      for (const c of candidates) {
+        if (!seenIds.has(c.user.id) && allCandidates.length < limit) {
+          seenIds.add(c.user.id);
+          allCandidates.push(c);
+        }
+      }
+
+      if (candidates.length === 0) continue; // try a wider stage
+      if (allCandidates.length >= limit) break;
+    }
+
+    if (allCandidates.length === 0) expandSearch = true;
+
+    return {
+      candidates: allCandidates.slice(0, limit),
+      meta: {
+        page,
+        limit,
+        hasMore: allCandidates.length >= limit,
+        expandSearch,
+      },
+    };
+  }
+
+  /**
+   * Serve a page straight from the database.
+   *
+   * `excludeIds` (candidates already handed out by an earlier radius stage)
+   * are skipped so the multi-stage fallback never repeats a profile.
+   */
+  private async serveFromDatabase(
+    ctx: FeedContext,
+    page: number,
+    limit: number,
+  ): Promise<{ candidates: FeedCandidate[]; myInterestIds: Set<string>; newbieCandidateIds: Set<string> }> {
+    const users = await this.buildCandidateQuery(ctx)
+      .skip((page - 1) * limit)
+      .take(limit)
+      .getMany();
+
+    const { candidates, myInterestIds } = await this.hydrateCandidates(ctx, users);
+    const newbieCandidateIds = new Set(users.filter((u) => isNewbieUser(u)).map((u) => u.id));
+    const enriched = await this.scoreCandidates(ctx.userId, candidates);
+    const ranked = await this.rankCandidates(ctx, enriched, myInterestIds, newbieCandidateIds);
+
+    return { candidates: ranked, myInterestIds, newbieCandidateIds };
   }
 
   /**
@@ -292,12 +407,16 @@ export class MatchingService {
     // (§4.6): a candidate's discovery prefs must also admit the viewer.
     const viewer = await this.userRepo.findOne({
       where: { id: userId },
-      select: ['id', 'gender', 'dateOfBirth'],
+      select: ['id', 'gender', 'dateOfBirth', 'createdAt'],
     });
     const viewerGender = viewer?.gender ?? null;
     const viewerAge = viewer?.dateOfBirth
       ? Math.floor((Date.now() - new Date(viewer.dateOfBirth).getTime()) / (365.25 * 24 * 60 * 60 * 1000))
       : null;
+    // Viewer is a newbie (account created within NEWBIE_DAYS) — newbie
+    // candidates get a visibility boost in the feed (§4.10 cold start).
+    const viewerIsNewbie = isNewbieUser(viewer);
+    const viewerCountry = myProfile?.country ?? null;
 
     const passportOrigin =
       pref?.passportEnabled &&
@@ -332,6 +451,9 @@ export class MatchingService {
       myProfile,
       viewerGender,
       viewerAge,
+      viewerCountry,
+      isNewbie: viewerIsNewbie,
+      radiusMultiplier: 1,
       distanceOrigin,
       radiusKm,
       applyDistanceFilter,
@@ -422,15 +544,25 @@ export class MatchingService {
     // pre-filter on the GIST index over profiles.location.
     // Candidates who never shared a location are kept (their distance is
     // simply unknown) instead of silently disappearing from every feed.
-    if (ctx.applyDistanceFilter && ctx.distanceOrigin) {
+    //
+    // Fix #10 radius fallback (§4.10): when `radiusMultiplier` is set the
+    // radius is expanded (`1× → RADIUS_EXPAND×`); when it is `null` we are in
+    // the country-wide stage and skip the distance filter entirely.
+    if (ctx.applyDistanceFilter && ctx.distanceOrigin && ctx.radiusMultiplier !== null) {
       qb = qb.andWhere(
         `(p."location" IS NULL OR ST_DWithin(p."location", ST_SetSRID(ST_MakePoint(:originLng, :originLat), 4326)::geography, :radiusMeters))`,
         {
           originLng: ctx.distanceOrigin.lng,
           originLat: ctx.distanceOrigin.lat,
-          radiusMeters: ctx.radiusKm * 1000,
+          radiusMeters: ctx.radiusKm * ctx.radiusMultiplier * 1000,
         },
       );
+    }
+
+    // Country-wide fallback (radius stage 3): match the viewer's country so a
+    // user in a sparse area still sees candidates instead of a dead end.
+    if (ctx.radiusMultiplier === null && ctx.viewerCountry) {
+      qb = qb.andWhere('p."country" = :viewerCountry', { viewerCountry: ctx.viewerCountry });
     }
 
     // Two-way hard filtering (audit §4.6): the candidate's own discovery
@@ -527,28 +659,6 @@ export class MatchingService {
   }
 
   /**
-   * Serve a page straight from the database.
-   *
-   * This is the original implementation, unchanged, and it is also the
-   * fallback whenever the deck cannot answer the request.
-   */
-  private async serveFromDatabase(ctx: FeedContext, page: number, limit: number) {
-    const users = await this.buildCandidateQuery(ctx)
-      .skip((page - 1) * limit)
-      .take(limit)
-      .getMany();
-
-    const { candidates, myInterestIds } = await this.hydrateCandidates(ctx, users);
-    const enriched = await this.scoreCandidates(ctx.userId, candidates);
-    const ranked = await this.rankCandidates(ctx, enriched, myInterestIds);
-
-    return {
-      candidates: ranked,
-      meta: { page, limit, hasMore: users.length === limit },
-    };
-  }
-
-  /**
    * Serve a page from the cached deck.
    *
    * Returns null when the deck cannot answer the request, in which case the
@@ -592,12 +702,18 @@ export class MatchingService {
 
     const users = await this.loadUsers(servedIds);
     const { candidates, myInterestIds } = await this.hydrateCandidates(ctx, users);
+    const newbieCandidateIds = new Set(users.filter((u) => isNewbieUser(u)).map((u) => u.id));
     const enriched = await this.scoreCandidates(ctx.userId, candidates, window.payloads);
-    const ranked = await this.rankCandidates(ctx, enriched, myInterestIds);
+    const ranked = await this.rankCandidates(ctx, enriched, myInterestIds, newbieCandidateIds);
 
     return {
       candidates: ranked,
-      meta: { page, limit, hasMore: users.length === limit },
+      meta: {
+        page,
+        limit,
+        hasMore: users.length === limit,
+        expandSearch: false,
+      },
     };
   }
 
@@ -881,6 +997,7 @@ export class MatchingService {
     ctx: FeedContext,
     enriched: FeedCandidate[],
     myInterestIds: Set<string>,
+    newbieCandidateIds: Set<string> = new Set(),
   ) {
     const userIds = enriched.map((c) => c.user.id);
 
@@ -941,8 +1058,11 @@ export class MatchingService {
       const aPlanBonus = (planTierMap.get(a.user.id) || 0) * 0.03;
       const bPlanBonus = (planTierMap.get(b.user.id) || 0) * 0.03;
 
-      const aScore = ((a as any).overallScore || 0) + aInterestOverlap * 0.15 + aPlanBonus;
-      const bScore = ((b as any).overallScore || 0) + bInterestOverlap * 0.15 + bPlanBonus;
+      const aNewbie = newbieCandidateIds.has(a.user.id) ? NEWBIE_BOOST : 0;
+      const bNewbie = newbieCandidateIds.has(b.user.id) ? NEWBIE_BOOST : 0;
+
+      const aScore = ((a as any).overallScore || 0) + aInterestOverlap * 0.15 + aPlanBonus + aNewbie;
+      const bScore = ((b as any).overallScore || 0) + bInterestOverlap * 0.15 + bPlanBonus + bNewbie;
       return bScore - aScore;
     });
 

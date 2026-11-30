@@ -738,6 +738,81 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
     });
   });
 
+  describe('getFeed() — cold-start newbie boost + radius fallback (audit §4.10)', () => {
+    const ORIGIN = { lat: 6.5244, lng: 3.3792 };
+
+    let qb: ReturnType<typeof qbMock>;
+
+    beforeEach(() => {
+      qb = qbMock([]);
+      repos.User.createQueryBuilder = jest.fn(() => qb);
+      repos.Profile.findOne.mockResolvedValue(
+        makeProfile(ACTOR_ID, {
+          latitude: ORIGIN.lat,
+          longitude: ORIGIN.lng,
+          country: 'NG',
+        }),
+      );
+      repos.UserPreference.findOne.mockResolvedValue({
+        userId: ACTOR_ID,
+        ageMin: 18,
+        ageMax: 50,
+        maxDistanceKm: 25,
+        showMe: 'everyone',
+        globalDiscovery: false,
+      });
+    });
+
+    it('marks expandSearch when no candidates exist after all radius stages', async () => {
+      qb.getMany = jest.fn(async () => []);
+
+      const result = await service.getFeed(ACTOR_ID);
+
+      expect(result.candidates).toEqual([]);
+      expect(result.meta.expandSearch).toBe(true);
+    });
+
+    it('expands the radius to 1.5× when the first stage is short', async () => {
+      // Stage 1 (normal radius): empty → triggers the wider stage.
+      // Stage 2 (1.5× radius): returns the candidate.
+      qb.getMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([makeUser(TARGET_ID)]);
+
+      await service.getFeed(ACTOR_ID);
+
+      const radiusClauses = qb.calls.andWhere.filter(
+        ([sql]: [string]) => sql.includes('ST_DWithin'),
+      );
+      expect(radiusClauses.length).toBeGreaterThanOrEqual(1);
+      // The widened stage uses RADIUS_EXPAND × radiusKm = 1.5 × 25 km = 37 500 m.
+      expect(radiusClauses[radiusClauses.length - 1]?.[1]).toMatchObject({
+        radiusMeters: 37_500,
+      });
+    });
+
+    it('boosts newbie candidates above non-newbies with equal scores', async () => {
+      const newbie = makeUser('newbie-id-1', {
+        createdAt: new Date(), // within NEWBIE_DAYS
+      });
+      const veteran = makeUser('veteran-id-1', {
+        createdAt: new Date('2010-01-01T00:00:00.000Z'), // well outside NEWBIE_DAYS
+      });
+      qb.getMany = jest.fn(async () => [newbie, veteran]);
+      repos.Profile.find.mockResolvedValue([
+        makeProfile('newbie-id-1'),
+        makeProfile('veteran-id-1'),
+      ]);
+
+      const result = await service.getFeed(ACTOR_ID);
+
+      expect(result.candidates.map((c) => c.user.id)).toEqual([
+        'newbie-id-1',
+        'veteran-id-1',
+      ]);
+    });
+  });
+
   describe('getFeed() — anti-joins instead of in-memory exclusion sets (audit B1 + B2)', () => {
     let qb: ReturnType<typeof qbMock>;
 
