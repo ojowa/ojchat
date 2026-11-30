@@ -506,13 +506,18 @@ export class AdminService {
       .groupBy('p.gender')
       .getRawMany();
 
+    // TypeORM does not resolve SELECT aliases in GROUP BY/ORDER BY for Postgres.
+    // Referencing the `ageGroup` alias would emit `GROUP BY ageGroup`, which
+    // Postgres folds to the unquoted identifier `agegroup` -> "column
+    // \"agegroup\" does not exist". Repeat the raw expression instead.
+    const ageGroupExpr = `FLOOR(EXTRACT(YEAR FROM AGE(u."dateOfBirth")) / 5) * 5`;
     const ageDistribution = await this.userRepo
       .createQueryBuilder('u')
-      .select('FLOOR(EXTRACT(YEAR FROM AGE(u."dateOfBirth")) / 5) * 5', 'ageGroup')
+      .select(ageGroupExpr, 'ageGroup')
       .addSelect('COUNT(*)', 'count')
       .where('u."dateOfBirth" IS NOT NULL')
-      .groupBy('ageGroup')
-      .orderBy('ageGroup', 'ASC')
+      .groupBy(ageGroupExpr)
+      .orderBy(ageGroupExpr, 'ASC')
       .getRawMany();
 
     const totalUsers = await this.userRepo.count();
