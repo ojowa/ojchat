@@ -56,8 +56,6 @@ jobs:
         run: |
           echo "${{ secrets.RELEASE_STORE_FILE_BASE64 }}" | base64 -d > release-keystore.jks
           echo "STORE_FILE=$(pwd)/release-keystore.jks" >> $GITHUB_ENV
-        env:
-          RELEASE_STORE_FILE_BASE64: ${{ secrets.RELEASE_STORE_FILE_BASE64 }}
 
       - name: Build release APK
         env:
