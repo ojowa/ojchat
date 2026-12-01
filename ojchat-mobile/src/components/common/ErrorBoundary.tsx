@@ -3,6 +3,7 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { borderRadius } from '../../theme/borderRadius';
+import { LocalCrashReporter, captureException } from '../../utils/localCrashReporter';
 
 interface Props {
   children: ReactNode;
@@ -21,7 +22,9 @@ export class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error };
   }
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
-    console.error('[ErrorBoundary]', error, errorInfo);
+    // Capture locally (MMKV) so crashes survive restart for debugging.
+    // Nothing is sent to Sentry, email, or any remote endpoint (audit H9).
+    void LocalCrashReporter.capture(error, errorInfo);
   }
   render(): ReactNode {
     if (this.state.hasError) {

@@ -11,6 +11,7 @@ import { FeedCacheRepository } from '../database/repositories/feedCacheRepositor
 import { VectorClock } from './VectorClock';
 import { Message } from '../types/chat';
 import { getQueryClient } from '../store';
+import { captureException } from '../utils/localCrashReporter';
 
 /**
  * The sync endpoints answer with either a bare array or an object keyed by
@@ -125,6 +126,7 @@ export class SyncEngine {
           await this.processOutbox();
         } catch (e) {
           console.error('Background outbox sync failed:', e);
+          void captureException(e, { source: 'SyncEngine.backgroundSync' });
         }
       }
     }, 60000);
@@ -223,6 +225,18 @@ export class SyncEngine {
               : `Sync item ${item.id} failed permanently after ${retryCount} attempts:`,
             error.message,
           );
+          // Capture permanent sync failures locally for post-restart debugging
+          // (audit H9 — no remote crash reporting, local MMKV only).
+          void captureException(error, {
+            source: 'SyncEngine.processOutbox',
+            itemId: item.id,
+            operation: item.operation,
+            entityType: item.entity_type,
+            entityId: item.entity_id,
+            rejected,
+            status,
+            retryCount,
+          });
           // A message that will never be retried by the outbox must stop
           // sitting in `is_sent = 0` forever; the conversation offers a manual
           // retry instead (audit H6).
@@ -374,6 +388,9 @@ export class SyncEngine {
       // Nothing is written on a throw, so the cursor stays where it was and
       // the failed window is re-requested on the next pull.
       console.error('Pull updates failed:', error);
+      // Capture pull-update failures locally for post-restart debugging
+      // (audit H9 — no remote crash reporting, local MMKV only).
+      void captureException(error, { source: 'SyncEngine.pullUpdates' });
     }
   }
 
