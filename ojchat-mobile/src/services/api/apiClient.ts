@@ -51,9 +51,7 @@ async function performRefresh(): Promise<string> {
       const tokens = parseAuthTokenResponse(response.data);
       if (!tokens) throw new Error('Refresh response missing accessToken');
 
-      useAppStore
-        .getState()
-        .setTokens(tokens.accessToken, tokens.refreshToken ?? refreshToken);
+      useAppStore.getState().setTokens(tokens.accessToken, tokens.refreshToken ?? refreshToken);
       return tokens.accessToken;
     } finally {
       inflightRefresh = null;
@@ -94,3 +92,14 @@ apiClient.interceptors.response.use(
     return Promise.reject(error);
   },
 );
+
+/**
+ * True when the request never produced an HTTP response: the device is
+ * offline, the connection dropped mid-flight, or the call timed out. Callers
+ * may queue such work into the outbox for replay (audit C3) — an HTTP error
+ * (4xx/5xx) is an *answer* from the server and must not be queued.
+ */
+export function isNetworkError(error: unknown): boolean {
+  const axiosError = error as AxiosError | undefined;
+  return Boolean(axiosError?.isAxiosError) && !axiosError?.response;
+}

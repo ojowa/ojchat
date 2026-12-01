@@ -362,13 +362,184 @@ describe('H5: sync cursor safety', () => {
     await (Outbox as any).writeToLocal('message', 'msg-local-1', {
       conversationId: 'conv-1',
       senderId: 'me',
+      otherUserId: 'peer-1',
       content: 'pending',
     });
 
-    const [messageSql] = runAsync.mock.calls[0];
+    // writeToLocal now routes through the repository, which upserts the
+    // parent conversation first; find the message row among the writes.
+    const [messageSql, messageParams] = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes('INSERT INTO local_messages'),
+    )!;
     expect(messageSql).toContain('ON CONFLICT(id) DO UPDATE');
+    // Writing is_deleted = 0 here would resurrect a message the user deleted.
     expect(messageSql).not.toMatch(/is_deleted/);
     expect(messageSql).not.toContain('INSERT OR REPLACE');
+    expect(messageParams).toEqual(expect.arrayContaining(['msg-local-1']));
+  });
+});
+
+describe('C3: outbox replays idempotent sends and fast-fails rejections', () => {
+  beforeEach(() => {
+    jest.mocked(apiClient.post).mockReset();
+  });
+
+  test('CREATE:message replays a DTO-shaped body, not the raw outbox payload', async () => {
+    const post = jest.mocked(apiClient.post);
+    post.mockResolvedValue({ data: { id: 'msg-local-1' } } as any);
+
+    await (engine as any).syncItem({
+      id: 7,
+      operation: 'CREATE',
+      entity_type: 'message',
+      entity_id: 'msg-local-1',
+      payload: JSON.stringify({
+        id: 'msg-local-1',
+        conversationId: 'conv-1',
+        senderId: 'me',
+        otherUserId: 'peer-1',
+        content: 'hi',
+        createdAt: '2026-12-01T17:00:00.000Z',
+      }),
+    });
+
+    const body = (post.mock.calls[0] as any[])[1];
+    // The payload carries senderId/otherUserId/createdAt, which the API's
+    // forbidNonWhitelisted ValidationPipe rejects; the replay must shape it
+    // down to MessageDto fields only.
+    expect(body).toEqual({
+      id: 'msg-local-1',
+      content: 'hi',
+      type: 'text',
+      mediaUrl: undefined,
+      duration: undefined,
+    });
+    expect(body.senderId).toBeUndefined();
+    expect(body.otherUserId).toBeUndefined();
+    expect(body.createdAt).toBeUndefined();
+    // The local row is marked sent under its client id (no id_mappings row).
+    const sentWrite = runAsync.mock.calls.find(([sql]) => String(sql).includes('is_sent = 1'));
+    expect(sentWrite![1]).toEqual(expect.arrayContaining(['msg-local-1']));
+    expect(runAsync.mock.calls.some(([sql]) => String(sql).includes('id_mappings'))).toBe(false);
+  });
+
+  test('processOutbox returns the state-changes count and invalidates after a drain', async () => {
+    const getAllAsync = jest.fn().mockResolvedValue([
+      {
+        id: 11,
+        operation: 'CREATE',
+        entity_type: 'message',
+        entity_id: 'msg-11',
+        payload: JSON.stringify({
+          id: 'msg-11',
+          conversationId: 'conv-1',
+          content: 'drained',
+        }),
+        retry_count: 0,
+        last_retry_at: Date.now() - 60000,
+        created_at: Date.now() - 120000,
+        status: 'pending',
+      },
+    ]);
+    jest.mocked(getDatabase).mockResolvedValue({
+      runAsync,
+      getFirstAsync: jest.fn().mockResolvedValue({ other_user_id: 'peer-1' }),
+      execAsync: jest.fn().mockResolvedValue(undefined),
+      getAllAsync,
+    } as any);
+    jest.mocked(apiClient.post).mockResolvedValue({ data: { id: 'msg-11' } } as any);
+
+    const count = await (engine as any).processOutbox();
+    expect(count).toBe(1);
+
+    // Synced (not failed), and the local message is marked is_sent = 1.
+    const syncedWrite = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes("status = 'synced'"),
+    );
+    expect(syncedWrite).toBeDefined();
+    const sentWrite = runAsync.mock.calls.find(([sql]) => String(sql).includes('is_sent = 1'));
+    expect(sentWrite![1]).toEqual(expect.arrayContaining(['msg-11']));
+  });
+
+  test('a 4xx rejection fast-fails instead of entering the backoff ladder', async () => {
+    jest.mocked(getDatabase).mockResolvedValue({
+      runAsync,
+      getFirstAsync: jest.fn().mockResolvedValue({ other_user_id: 'peer-1' }),
+      execAsync: jest.fn().mockResolvedValue(undefined),
+      getAllAsync: jest.fn().mockResolvedValue([
+        {
+          id: 12,
+          operation: 'CREATE',
+          entity_type: 'message',
+          entity_id: 'msg-12',
+          payload: JSON.stringify({
+            id: 'msg-12',
+            conversationId: 'conv-1',
+            content: 'blocked',
+          }),
+          retry_count: 0,
+          last_retry_at: Date.now() - 60000,
+          created_at: Date.now() - 120000,
+          status: 'pending',
+        },
+      ]),
+    } as any);
+    jest
+      .mocked(apiClient.post)
+      .mockRejectedValue(Object.assign(new Error('forbidden'), { response: { status: 403 } }));
+
+    await (engine as any).processOutbox();
+
+    // Marked failed with maxRetries so the UI sees "Not sent" now, not after
+    // minutes of backoff (audit C3/H6).
+    const failedWrite = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes("status = 'failed'"),
+    );
+    expect(failedWrite![1]).toEqual(expect.arrayContaining([5, 12]));
+    // No further retry scheduling: not left pending.
+    const pendingWrite = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes("status = 'pending'"),
+    );
+    expect(pendingWrite).toBeUndefined();
+  });
+
+  test('a 408/429 stays pending for retry (not fast-failed)', async () => {
+    jest.mocked(getDatabase).mockResolvedValue({
+      runAsync,
+      getFirstAsync: jest.fn().mockResolvedValue({ other_user_id: 'peer-1' }),
+      execAsync: jest.fn().mockResolvedValue(undefined),
+      getAllAsync: jest.fn().mockResolvedValue([
+        {
+          id: 13,
+          operation: 'CREATE',
+          entity_type: 'message',
+          entity_id: 'msg-13',
+          payload: JSON.stringify({
+            id: 'msg-13',
+            conversationId: 'conv-1',
+            content: 'timeout',
+          }),
+          retry_count: 0,
+          last_retry_at: Date.now() - 60000,
+          created_at: Date.now() - 120000,
+          status: 'pending',
+        },
+      ]),
+    } as any);
+    jest
+      .mocked(apiClient.post)
+      .mockRejectedValue(Object.assign(new Error('timeout'), { response: { status: 408 } }));
+
+    await (engine as any).processOutbox();
+
+    const failedWrite = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes("status = 'failed'"),
+    );
+    expect(failedWrite).toBeUndefined();
+    const pendingWrite = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes("status = 'pending'"),
+    );
+    expect(pendingWrite).toBeDefined();
   });
 });
 

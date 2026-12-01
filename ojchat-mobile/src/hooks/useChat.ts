@@ -3,6 +3,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { SOCKET_EVENTS } from '../constants/socketEvents';
 import { LocalMessageRepository } from '../database/repositories/localMessageRepository';
 import { chatApi, ConversationsResponse } from '../services/api/chatApi';
+import { isNetworkError } from '../services/api/apiClient';
+import { Outbox } from '../sync/Outbox';
+import { NetworkManager } from '../sync/NetworkManager';
+import { randomUUID } from '../services/crypto/aesCrypto';
 import { Message } from '../types/chat';
 import { useAppStore } from '../store';
 import SocketManager from '../socket/SocketManager';
@@ -43,22 +47,78 @@ export function useMessages(conversationId: string | undefined, page = 1) {
 export function useSendMessage() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({
+    mutationFn: async ({
       conversationId,
       content,
       type,
       duration,
+      localId,
+      otherUserId,
     }: {
       conversationId: string;
       content: string;
       type?: string;
       duration?: number;
-      /** Client-generated id so a failed send can be persisted and retried. */
+      /** Client-generated uuid so the row is durable and the server can dedupe a replay. */
       localId?: string;
       /** Required to satisfy local_conversations.other_user_id NOT NULL. */
       otherUserId?: string;
-    }) => chatApi.sendMessage(conversationId, content, type, duration),
-    onSuccess: (_, variables) => {
+    }) => {
+      // The client id doubles as the local row id, so once the server
+      // accepts the send the two lists dedupe by id with no mapping table.
+      const id = localId ?? randomUUID();
+
+      const queue = () =>
+        Outbox.enqueue({
+          operation: 'CREATE',
+          entityType: 'message',
+          entityId: id,
+          payload: {
+            id,
+            conversationId,
+            senderId: useAppStore.getState().user?.id ?? '',
+            otherUserId,
+            content,
+            type: type || 'text',
+            duration,
+            createdAt: new Date().toISOString(),
+          },
+        });
+
+      // Offline → durable enqueue; SyncEngine drains it on reconnect
+      // (audit C3). The local row is written by the enqueue itself, so the
+      // conversation can render it as pending right away.
+      if (!NetworkManager.isConnected()) {
+        if (!otherUserId) {
+          throw new Error('Cannot queue a message without the other participant');
+        }
+        await queue();
+        return { queued: true as const, id };
+      }
+
+      try {
+        return await chatApi.sendMessage(conversationId, content, type, duration, id);
+      } catch (error) {
+        // No HTTP response: the request may never have left the device, or
+        // the reply was lost. Queuing is safe — the server dedupes on the
+        // client id — so a flaky connection becomes a retry instead of a
+        // lost message. A real HTTP error keeps the H6 manual-retry path.
+        if (isNetworkError(error)) {
+          if (!otherUserId) throw error;
+          logger.warn('Message send lost to the network; queued for replay', {
+            conversationId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+          await queue();
+          return { queued: true as const, id };
+        }
+        throw error;
+      }
+    },
+    onSuccess: (result, variables) => {
+      // A queued send has no new server state to fetch, and invalidating
+      // while offline would refetch into an error state (audit C3).
+      if (result && typeof result === 'object' && 'queued' in result) return;
       queryClient.invalidateQueries({ queryKey: ['messages', variables.conversationId] });
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
     },

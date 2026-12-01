@@ -138,28 +138,57 @@ export class LocalMessageRepository {
   }
 
   /**
-   * Persists an outgoing message the server never acknowledged, flagged
-   * `is_sent = -1`, so the conversation can render "Not sent" instead of the
-   * message silently disappearing (audit H6).
+   * Shared writer for outgoing rows. `isSent` is 0 while the message is
+   * queued or in flight (audit C3) and -1 once it has permanently failed
+   * (audit H6); a row the server has already confirmed (`is_sent = 1`) is
+   * never downgraded.
    */
-  static async upsertFailedOutgoing(message: Message, otherUserId: string): Promise<void> {
+  private static async upsertOutgoingRow(
+    message: Message,
+    otherUserId: string | undefined,
+    isSent: 0 | -1,
+  ): Promise<void> {
     const db = await getDatabase();
     const now = Date.now();
     const createdAt = toTimestamp(message.createdAt, now);
 
-    await LocalMessageRepository.upsertConversationParent(db, message, otherUserId, createdAt, now);
+    // `local_conversations.other_user_id` is NOT NULL: fall back to the
+    // cached conversation row when the caller does not know the other
+    // participant, and fail loudly when neither exists — an insert that
+    // violates the constraint would silently lose the send (audit C3).
+    const parentOtherUser =
+      otherUserId ||
+      (
+        await db.getFirstAsync<{ other_user_id: string }>(
+          'SELECT other_user_id FROM local_conversations WHERE id = ? LIMIT 1',
+          [message.conversationId],
+        )
+      )?.other_user_id;
+    if (!parentOtherUser) {
+      throw new Error(
+        `Cannot persist outgoing message: unknown conversation ${message.conversationId}`,
+      );
+    }
+
+    await LocalMessageRepository.upsertConversationParent(
+      db,
+      message,
+      parentOtherUser,
+      createdAt,
+      now,
+    );
 
     await db.runAsync(
       `INSERT INTO local_messages
          (id, conversation_id, sender_id, content, content_type, media_url,
           reply_to_id, is_sent, is_read, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, -1, 0, ?, ?)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ${isSent}, 0, ?, ?)
        ON CONFLICT(id) DO UPDATE SET
          content = excluded.content,
          content_type = excluded.content_type,
          media_url = excluded.media_url,
          reply_to_id = excluded.reply_to_id,
-         is_sent = CASE WHEN local_messages.is_sent = 1 THEN 1 ELSE -1 END,
+         is_sent = CASE WHEN local_messages.is_sent = 1 THEN 1 ELSE ${isSent} END,
          updated_at = excluded.updated_at`,
       [
         message.id,
@@ -173,6 +202,24 @@ export class LocalMessageRepository {
         now,
       ],
     );
+  }
+
+  /**
+   * Persists an outgoing message that is queued for the outbox or still in
+   * flight, flagged `is_sent = 0`, so the conversation can render it as
+   * pending instead of waiting on the network (audit C3).
+   */
+  static async upsertPendingOutgoing(message: Message, otherUserId?: string): Promise<void> {
+    await LocalMessageRepository.upsertOutgoingRow(message, otherUserId, 0);
+  }
+
+  /**
+   * Persists an outgoing message the server never acknowledged, flagged
+   * `is_sent = -1`, so the conversation can render "Not sent" instead of the
+   * message silently disappearing (audit H6).
+   */
+  static async upsertFailedOutgoing(message: Message, otherUserId: string): Promise<void> {
+    await LocalMessageRepository.upsertOutgoingRow(message, otherUserId, -1);
   }
 
   /** Flags a local message as permanently failed (`is_sent = -1`, audit H6). */

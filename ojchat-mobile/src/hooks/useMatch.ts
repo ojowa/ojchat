@@ -1,6 +1,41 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { matchApi } from '../services/api/matchApi';
+import { isNetworkError } from '../services/api/apiClient';
+import { Outbox } from '../sync/Outbox';
+import { NetworkManager } from '../sync/NetworkManager';
 import { useAppStore } from '../store';
+
+/**
+ * Sends a swipe directly, or queues it durably when the device is offline or
+ * the request never got an HTTP response (audit C3). A queued swipe returns
+ * `{ queued: true }` so callers can skip server-state invalidation and let
+ * the SyncEngine drain the outbox on reconnect. Replaying is safe: the
+ * backend's like/pass inserts are idempotent (existing-row check +
+ * `ON CONFLICT DO NOTHING`), so a retry can never burn quota twice.
+ */
+function sendOrQueue(
+  entityType: 'like' | 'pass' | 'super_like',
+  targetUserId: string,
+  send: () => Promise<any>,
+): Promise<any> {
+  const queue = () =>
+    Outbox.enqueue({
+      operation: 'CREATE',
+      entityType,
+      entityId: targetUserId,
+      payload: { targetUserId, createdAt: new Date().toISOString() },
+    });
+
+  if (!NetworkManager.isConnected()) {
+    return queue().then(() => ({ queued: true as const }));
+  }
+
+  return send().catch(async (error) => {
+    if (!isNetworkError(error)) throw error;
+    await queue();
+    return { queued: true as const };
+  });
+}
 
 export function useMatchFeed(page = 1) {
   return useQuery({
@@ -14,8 +49,12 @@ export function useLike() {
   const queryClient = useQueryClient();
   const addNewMatch = useAppStore((s) => s.addNewMatch);
   return useMutation({
-    mutationFn: (targetUserId: string) => matchApi.like(targetUserId),
+    mutationFn: (targetUserId: string) =>
+      sendOrQueue('like', targetUserId, () => matchApi.like(targetUserId)),
     onSuccess: (data: any) => {
+      // Queued: no server state changed yet, and invalidating while offline
+      // would refetch the feed into an error state (audit C3).
+      if (data?.queued) return;
       queryClient.invalidateQueries({ queryKey: ['matchFeed'] });
       if (data?.matched && data?.matchId) {
         addNewMatch({
@@ -38,8 +77,12 @@ export function useLike() {
 export function usePass() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (targetUserId: string) => matchApi.pass(targetUserId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['matchFeed'] }),
+    mutationFn: (targetUserId: string) =>
+      sendOrQueue('pass', targetUserId, () => matchApi.pass(targetUserId)),
+    onSuccess: (data: any) => {
+      if (data?.queued) return;
+      queryClient.invalidateQueries({ queryKey: ['matchFeed'] });
+    },
   });
 }
 
@@ -47,8 +90,10 @@ export function useSuperLike() {
   const queryClient = useQueryClient();
   const addNewMatch = useAppStore((s) => s.addNewMatch);
   return useMutation({
-    mutationFn: (targetUserId: string) => matchApi.superLike(targetUserId),
+    mutationFn: (targetUserId: string) =>
+      sendOrQueue('super_like', targetUserId, () => matchApi.superLike(targetUserId)),
     onSuccess: (data: any) => {
+      if (data?.queued) return;
       queryClient.invalidateQueries({ queryKey: ['matchFeed'] });
       if (data?.matched && data?.matchId) {
         addNewMatch({

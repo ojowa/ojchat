@@ -39,6 +39,7 @@ import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 import { Message, CallEvent } from '../../types/chat';
 import { apiClient } from '../../services/api/apiClient';
+import { randomUUID } from '../../services/crypto/aesCrypto';
 import { matchApi } from '../../services/api/matchApi';
 import SocketManager from '../../socket/SocketManager';
 import { logger } from '../../utils/logger';
@@ -148,9 +149,11 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     }
   }, [conversationId]);
 
+  // Keep localUnsent in sync with the server list: when fresh messages data
+  // arrives, rows the server now owns stop rendering as local (audit C3).
   useEffect(() => {
     refreshLocalUnsent();
-  }, [refreshLocalUnsent]);
+  }, [refreshLocalUnsent, data]);
 
   // react-query runs the mutation's onError (which persists the failed row)
   // before flipping `isError`, so this fires once the row exists (audit H6).
@@ -329,24 +332,17 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     return result;
   }, [messages, callEvents, localUnsent]);
 
-  /** Client-side id so a failed send can be written back and retried (audit H6). */
-  const newLocalId = useCallback(
-    () =>
-      `local-${conversationId ?? 'conv'}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    [conversationId],
-  );
-
   const handleSend = useCallback(
     (content: string) => {
       if (!conversationId) return;
       sendMessage.mutate({
         conversationId,
         content,
-        localId: newLocalId(),
+        localId: randomUUID(),
         otherUserId,
       });
     },
-    [conversationId, sendMessage, otherUserId, newLocalId],
+    [conversationId, sendMessage, otherUserId],
   );
 
   const handleSendVoice = useCallback(
@@ -365,7 +361,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
             content: audioUrl,
             type: 'voice',
             duration,
-            localId: newLocalId(),
+            localId: randomUUID(),
             otherUserId,
           });
         }
@@ -378,7 +374,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
         });
       }
     },
-    [conversationId, sendMessage, otherUserId, newLocalId, refreshLocalUnsent],
+    [conversationId, sendMessage, otherUserId, refreshLocalUnsent],
   );
 
   const handleSendImage = useCallback(
@@ -397,7 +393,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
             conversationId,
             content: imageUrl,
             type: 'image',
-            localId: newLocalId(),
+            localId: randomUUID(),
             otherUserId,
           });
       } catch (err) {
@@ -406,7 +402,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
         });
       }
     },
-    [conversationId, sendMessage, otherUserId, newLocalId],
+    [conversationId, sendMessage, otherUserId],
   );
 
   /**
@@ -425,7 +421,15 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
             const local = localUnsent.find((m) => m.id === messageId);
             if (!local) return;
             await LocalMessageRepository.markSendPending(messageId);
-            await chatApi.sendMessage(conversationId, local.content, local.type, local.duration);
+            // Reuse the client id so the server dedupes if a previous replay
+            // actually landed but the response was lost (audit C3).
+            await chatApi.sendMessage(
+              conversationId,
+              local.content,
+              local.type,
+              local.duration,
+              local.id,
+            );
             await LocalMessageRepository.removeLocal(messageId);
           }
         } catch (error) {

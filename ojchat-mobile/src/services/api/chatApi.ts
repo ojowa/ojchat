@@ -30,8 +30,16 @@ export const chatApi = {
     return response.data as MessagesResponse;
   },
 
-  async sendMessage(conversationId: string, content: string, type = 'text', duration?: number) {
+  async sendMessage(
+    conversationId: string,
+    content: string,
+    type = 'text',
+    duration?: number,
+    /** Client-generated uuid; lets the server dedupe an outbox replay (audit C3). */
+    id?: string,
+  ) {
     const response = await apiClient.post(ENDPOINTS.CHAT.SEND(conversationId), {
+      id,
       content,
       type,
       duration,

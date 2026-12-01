@@ -1,5 +1,7 @@
 import { getDatabase } from '../database/connection';
+import { LocalMessageRepository } from '../database/repositories/localMessageRepository';
 import { NetworkManager } from './NetworkManager';
+import { Message } from '../types/chat';
 
 export interface SyncOperation {
   operation: 'CREATE' | 'UPDATE' | 'DELETE';
@@ -49,27 +51,27 @@ export class Outbox {
 
     switch (entityType) {
       case 'message':
-        // ON CONFLICT DO UPDATE, never INSERT OR REPLACE: a REPLACE would
-        // reset is_deleted to 0 and drop is_read/reply_to_id/media_url,
-        // resurrecting a message the user already deleted (audit H5 #4).
-        await db.runAsync(
-          `INSERT INTO local_messages
-             (id, conversation_id, sender_id, content, content_type, is_sent, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 0, ?, ?)
-           ON CONFLICT(id) DO UPDATE SET
-             content = excluded.content,
-             content_type = excluded.content_type,
-             is_sent = 0,
-             updated_at = excluded.updated_at`,
-          [
-            entityId,
-            payload.conversationId,
-            payload.senderId,
-            payload.content,
-            payload.contentType || 'text',
-            payload.createdAt || now,
-            now,
-          ],
+        // Route through the repository (audit C3): it creates the
+        // local_conversations parent row first (FK + other_user_id NOT NULL)
+        // and never downgrades a row the server has already confirmed. The
+        // raw SQL below used to violate that FK on a fresh conversation and
+        // stored `contentType` while callers send `type`, so every queued
+        // voice/image message came back as plain text.
+        await LocalMessageRepository.upsertPendingOutgoing(
+          {
+            id: entityId,
+            conversationId: payload.conversationId,
+            senderId: payload.senderId,
+            content: payload.content,
+            type: (payload.type || payload.contentType || 'text') as Message['type'],
+            status: 'pending',
+            mediaUrl: payload.mediaUrl,
+            replyTo: payload.replyToId,
+            duration: payload.duration,
+            createdAt: payload.createdAt,
+            updatedAt: payload.createdAt,
+          },
+          payload.otherUserId,
         );
         break;
 

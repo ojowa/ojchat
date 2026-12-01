@@ -10,6 +10,7 @@ import { ENDPOINTS } from '../constants/endpoints';
 import { FeedCacheRepository } from '../database/repositories/feedCacheRepository';
 import { VectorClock } from './VectorClock';
 import { Message } from '../types/chat';
+import { getQueryClient } from '../store';
 
 /**
  * The sync endpoints answer with either a bare array or an object keyed by
@@ -143,7 +144,8 @@ export class SyncEngine {
     this.isSyncing = true;
 
     try {
-      await this.processOutbox();
+      const stateChanges = await this.processOutbox();
+      if (stateChanges > 0) this.invalidateAfterOutboxDrain();
       await this.pullUpdates();
       await this.cleanupCompletedItems();
     } catch (error) {
@@ -153,8 +155,34 @@ export class SyncEngine {
     }
   }
 
-  private async processOutbox(): Promise<void> {
+  /**
+   * A queued send or swipe just landed on the server (or failed for good).
+   * The screens render server-backed queries, so they must refetch to show
+   * the new state — this is what flips a pending bubble to sent, surfaces
+   * "Not sent", and drops a queued swipe's profile from the deck (audit C3).
+   */
+  private invalidateAfterOutboxDrain(): void {
+    const queryClient = getQueryClient();
+    if (!queryClient) return;
+    for (const queryKey of [
+      ['messages'],
+      ['conversations'],
+      ['matchFeed'],
+      ['matches'],
+      ['planInfo'],
+    ]) {
+      queryClient.invalidateQueries({ queryKey });
+    }
+  }
+
+  /**
+   * Drains the outbox and returns how many rows changed state — synced, or
+   * failed permanently. Callers refresh the UI only when that is non-zero so
+   * an idle sync does not trigger refetches (audit C3).
+   */
+  private async processOutbox(): Promise<number> {
     const pending = await Outbox.getPending(this.config.batchSize);
+    let stateChanges = 0;
 
     for (const item of pending) {
       const secondsUntilRetry = await Outbox.getSecondsUntilRetry(item);
@@ -165,16 +193,34 @@ export class SyncEngine {
       try {
         await this.syncItem(item);
         await Outbox.markSynced(item.id);
+        stateChanges += 1;
       } catch (error: any) {
         const retryCount = (item.retry_count || 0) + 1;
+        const status = error?.response?.status;
+        // A 4xx (408/429 excluded — timeout and rate limit are temporary) is
+        // an answer, not a transport failure: the server rejected this item
+        // for good (blocked, not a participant, quota reached), so the
+        // backoff ladder cannot help and the UI must see the failure now
+        // instead of minutes later (audit C3/H6).
+        const rejected =
+          typeof status === 'number' &&
+          status >= 400 &&
+          status < 500 &&
+          status !== 408 &&
+          status !== 429;
         // `markFailed` reports whether the row has exhausted its retries. Only
         // then is the failure permanent — `console.error` and the local-message
         // flag have to agree with that threshold, otherwise the message would
         // show "Not sent" while the outbox keeps retrying (audit H6).
-        const permanent = await Outbox.markFailed(item.id, retryCount);
+        const permanent = rejected
+          ? await Outbox.markFailed(item.id, this.config.maxRetries)
+          : await Outbox.markFailed(item.id, retryCount);
         if (permanent) {
+          stateChanges += 1;
           console.error(
-            `Sync item ${item.id} failed permanently after ${retryCount} attempts:`,
+            rejected
+              ? `Sync item ${item.id} rejected by the server (HTTP ${status}):`
+              : `Sync item ${item.id} failed permanently after ${retryCount} attempts:`,
             error.message,
           );
           // A message that will never be retried by the outbox must stop
@@ -186,6 +232,7 @@ export class SyncEngine {
         }
       }
     }
+    return stateChanges;
   }
 
   private async syncItem(item: any): Promise<void> {
@@ -204,11 +251,22 @@ export class SyncEngine {
         if (!conversationId) {
           throw new Error('CREATE:message payload is missing conversationId');
         }
-        const msgResult = await apiClient.post(ENDPOINTS.CHAT.SEND(conversationId), data);
+        // The payload doubles as the local-row source and carries fields the
+        // API rejects under `forbidNonWhitelisted` (senderId, otherUserId,
+        // createdAt), so the replay body is shaped to MessageDto (audit C3).
+        const body = {
+          id: data.id,
+          content: data.content,
+          type: data.type || data.contentType || 'text',
+          mediaUrl: data.mediaUrl,
+          duration: data.duration,
+        };
+        const msgResult = await apiClient.post(ENDPOINTS.CHAT.SEND(conversationId), body);
         // axios rejects on non-2xx, so a resolved POST means the server took
-        // the message. Fall back to the local id when the body omits it so the
-        // row never stays stuck in `is_sent = 0` (audit H6).
-        await Outbox.markMessageSynced(entity_id, msgResult.data?.data?.id);
+        // the message. The client id IS the server id, so the usual case is
+        // an exact match; the response body covers rows queued without one.
+        const serverId = msgResult.data?.id ?? msgResult.data?.data?.id;
+        await Outbox.markMessageSynced(entity_id, serverId);
         break;
       }
       case 'UPDATE:profile':

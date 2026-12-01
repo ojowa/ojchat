@@ -64,16 +64,30 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
     Alert.alert('Unable to swipe', Array.isArray(message) ? message.join('\n') : message);
   }, []);
 
+  // Swipes queued while offline (audit C3): the server list cannot change
+  // without a network, so the deck has to advance locally or the swiped card
+  // would sit on screen until the next successful refetch.
+  const [dismissed, setDismissed] = useState<string[]>([]);
+
   // Backend can return candidates with profile: null (user has no profile row).
   // Memoized so the prefetch effect below only re-runs when the feed changes,
   // not on every render.
   const profiles = useMemo(
     () =>
       (data?.candidates || []).filter(
-        (c): c is MatchFeedItem & { profile: Profile } => c.profile != null,
+        (c): c is MatchFeedItem & { profile: Profile } =>
+          c.profile != null && !dismissed.includes(c.user.id),
       ),
-    [data?.candidates],
+    [data?.candidates, dismissed],
   );
+
+  // Fresh server data is authoritative: by the time it arrives the queued
+  // swipes have been drained (their profiles are gone from the list) or
+  // failed (they return, and the local dismissal is lifted so the user can
+  // swipe them again).
+  useEffect(() => {
+    setDismissed([]);
+  }, [data]);
 
   // One decision at a time. The feed refetch kicked off by a swipe is async
   // (staleTime 60000, invalidation resolves later), so for a few hundred ms
@@ -82,20 +96,41 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
   const targetId = profiles[0]?.user.id ?? '';
   const isSwiping = likeMutation.isPending || passMutation.isPending || superLikeMutation.isPending;
 
+  const dismissCurrent = useCallback(() => {
+    setDismissed((prev) => (targetId && !prev.includes(targetId) ? [...prev, targetId] : prev));
+  }, [targetId]);
+
   const onPass = useCallback(() => {
     if (isSwiping || !targetId) return;
-    passMutation.mutate(targetId, { onError: onSwipeError });
-  }, [isSwiping, passMutation, targetId, onSwipeError]);
+    passMutation.mutate(targetId, {
+      onError: onSwipeError,
+      // Queued offline: advance the deck locally instead of waiting for a
+      // refetch that cannot happen without a network (audit C3).
+      onSuccess: (result) => {
+        if (result?.queued) dismissCurrent();
+      },
+    });
+  }, [isSwiping, passMutation, targetId, onSwipeError, dismissCurrent]);
 
   const onLike = useCallback(() => {
     if (isSwiping || !targetId) return;
-    likeMutation.mutate(targetId, { onError: onSwipeError });
-  }, [isSwiping, likeMutation, targetId, onSwipeError]);
+    likeMutation.mutate(targetId, {
+      onError: onSwipeError,
+      onSuccess: (result) => {
+        if (result?.queued) dismissCurrent();
+      },
+    });
+  }, [isSwiping, likeMutation, targetId, onSwipeError, dismissCurrent]);
 
   const onSuperLike = useCallback(() => {
     if (isSwiping || !targetId) return;
-    superLikeMutation.mutate(targetId, { onError: onSwipeError });
-  }, [isSwiping, superLikeMutation, targetId, onSwipeError]);
+    superLikeMutation.mutate(targetId, {
+      onError: onSwipeError,
+      onSuccess: (result) => {
+        if (result?.queued) dismissCurrent();
+      },
+    });
+  }, [isSwiping, superLikeMutation, targetId, onSwipeError, dismissCurrent]);
 
   // Warm the next two cards' primary photos so the first swipe after a feed
   // load doesn't stall on network + decode (audit H8).
