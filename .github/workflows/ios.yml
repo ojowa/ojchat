@@ -48,8 +48,8 @@ jobs:
       - name: Build iOS (Release, unsigned)
         run: |
           xcodebuild \
-            -workspace TempRNApp73.xcworkspace \
-            -scheme TempRNApp73 \
+            -workspace OjchatApp.xcworkspace \
+            -scheme OjchatApp \
             -configuration Release \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
@@ -112,7 +112,7 @@ jobs:
         id: profiles
         uses: apple-actions/download-provisioning-profiles@v7
         with:
-          bundle-id: 'com.ojchatmobile'
+          bundle-id: 'com.ojchat.app'
           profile-type: 'IOS_APP_STORE'
           issuer-id: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
           api-key-id: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
@@ -122,19 +122,19 @@ jobs:
         env:
           PROFILES: ${{ steps.profiles.outputs.profiles }}
         run: |
-          if ! echo "$PROFILES" | grep -q 'com.ojchatmobile'; then
-            echo "::error::No ACTIVE App Store provisioning profile for com.ojchatmobile"
+          if ! echo "$PROFILES" | grep -q 'com.ojchat.app'; then
+            echo "::error::No ACTIVE App Store provisioning profile for com.ojchat.app"
             exit 1
           fi
 
       - name: Build Archive
         run: |
           xcodebuild \
-            -workspace TempRNApp73.xcworkspace \
-            -scheme TempRNApp73 \
+            -workspace OjchatApp.xcworkspace \
+            -scheme OjchatApp \
             -configuration Release \
             -destination 'generic/platform=iOS' \
-            -archivePath build/TempRNApp73.xcarchive \
+            -archivePath build/OjchatApp.xcarchive \
             CODE_SIGN_STYLE=Automatic \
             DEVELOPMENT_TEAM=${{ secrets.IOS_DEVELOPMENT_TEAM }} \
             archive
@@ -164,7 +164,7 @@ jobs:
         run: |
           xcodebuild \
             -exportArchive \
-            -archivePath build/TempRNApp73.xcarchive \
+            -archivePath build/OjchatApp.xcarchive \
             -exportPath build/ipa \
             -exportOptionsPlist ExportOptions.plist
         working-directory: ./ojchat-mobile/ios
