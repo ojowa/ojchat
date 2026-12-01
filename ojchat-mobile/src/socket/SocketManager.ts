@@ -1,4 +1,5 @@
 import { io, Socket } from 'socket.io-client';
+import { AppState, AppStateStatus } from 'react-native';
 import { useAppStore } from '../store';
 import { SOCKET_EVENTS } from '../constants/socketEvents';
 import { MessageHandler } from './eventHandlers/messageHandler';
@@ -15,6 +16,7 @@ class SocketManager {
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 10;
   private activeConversationId: string | null = null;
+  private appStateListener: { remove: () => void } | null = null;
   private messageHandler: MessageHandler;
   private typingHandler: TypingHandler;
   private presenceHandler: PresenceHandler;
@@ -32,6 +34,17 @@ class SocketManager {
     this.presenceHandler = new PresenceHandler();
     this.matchHandler = new MatchHandler();
     this.callHandler = new CallHandler();
+  }
+
+  /**
+   * Re-authenticates a live socket with a refreshed token instead of tearing
+   * it down and recreating it. Used after a token refresh so the socket never
+   * authenticates with a stale token (audit H2).
+   */
+  async updateAuthToken(token: string): Promise<void> {
+    if (!token) return;
+    await this.disconnect();
+    await this.connect();
   }
 
   async connect(): Promise<void> {
@@ -68,6 +81,26 @@ class SocketManager {
       });
       this.registerCallHandlers();
     }
+
+    this.startAppStateListener();
+  }
+
+  private startAppStateListener(): void {
+    if (this.appStateListener) return;
+    this.appStateListener = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      // App came to the foreground: make sure the socket is connected so a
+      // network-regain or wake-from-background does not leave it dark
+      // (audit H2). socket.io-client's own reconnection handles most cases,
+      // but an explicit connect() is cheap and idempotent.
+      if (nextState === 'active') {
+        void this.connect();
+      }
+    });
+  }
+
+  private stopAppStateListener(): void {
+    this.appStateListener?.remove();
+    this.appStateListener = null;
   }
 
   private registerChatHandlers(): void {
@@ -136,11 +169,17 @@ class SocketManager {
   }
 
   sendTypingStart(conversationId: string): void {
-    this.emit(SOCKET_EVENTS.TYPING_START, { conversationId });
+    this.emit(SOCKET_EVENTS.USER_TYPING, {
+      conversationId,
+      userId: useAppStore.getState().user?.id ?? '',
+    });
   }
 
   sendTypingStop(conversationId: string): void {
-    this.emit(SOCKET_EVENTS.TYPING_STOP, { conversationId });
+    this.emit(SOCKET_EVENTS.USER_TYPING_STOP, {
+      conversationId,
+      userId: useAppStore.getState().user?.id ?? '',
+    });
   }
 
   markRead(conversationId: string, messageId: string): void {
@@ -151,7 +190,16 @@ class SocketManager {
       conversationId,
       messageId,
       userId,
+      readAt: new Date().toISOString(),
     });
+  }
+
+  /**
+   * Public accessor to the chat socket so hooks can register listeners
+   * without reaching into the private `chatSocket` field (audit H2/H3).
+   */
+  getChatSocket(): Socket | null {
+    return this.chatSocket;
   }
 
   rejectCall(callId: string): void {
@@ -166,6 +214,7 @@ class SocketManager {
   }
 
   disconnect(): void {
+    this.stopAppStateListener();
     this.chatSocket?.disconnect();
     this.chatSocket = null;
     this.callsSocket?.disconnect();

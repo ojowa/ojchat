@@ -4,10 +4,14 @@ import { devtools, persist } from 'zustand/middleware';
 
 import { mmkvStorage } from '../services/storage/mmkvStorage';
 import { secureStorage } from '../services/storage/secureStorage';
+import { logger } from '../utils/logger';
 import { STORAGE_KEYS } from '../constants/storageKeys';
 import { User } from '../types/auth';
 import { Message } from '../types/chat';
 import { Match } from '../types/match';
+import { wipeLocalDatabase } from '../database/connection';
+import SocketManager from '../socket/SocketManager';
+import { KeyManager } from '../services/crypto/KeyManager';
 
 const TOKEN_KEY = 'com.ojchat.tokens';
 
@@ -294,7 +298,53 @@ export const useAppStore = create<AppState>()(
             };
           }),
         clearPendingMatch: () => set({ pendingNewMatch: null }),
-        logout: () => {
+        logout: async () => {
+          // Socket teardown so the old account's connection can't receive
+          // events after logout (audit H2/C4).
+          SocketManager.getInstance().disconnect();
+
+          // Clear React Query cache so the next account never sees stale
+          // data from this account (audit C4 #2).
+          const queryClient = getQueryClient();
+          if (queryClient) queryClient.clear();
+
+          // Wipe every app-owned table in the local database (audit C4 #1).
+          try {
+            await wipeLocalDatabase();
+          } catch (error) {
+            logger.warn('Failed to wipe local database on logout', {
+              message: error instanceof Error ? error.message : String(error),
+            });
+          }
+
+          // Wipe E2EE keys held in the database (audit C4 #3).
+          try {
+            await KeyManager.deleteAllKeys();
+          } catch (error) {
+            logger.warn('Failed to wipe crypto keys on logout', {
+              message: error instanceof Error ? error.message : String(error),
+            });
+          }
+
+          // Clear the Keychain / Keystore (tokens, db key, signing key,
+          // ratchet state, mmkv key) (audit C4 #4).
+          try {
+            await secureStorage.clear();
+          } catch (error) {
+            logger.warn('Failed to clear secure storage on logout', {
+              message: error instanceof Error ? error.message : String(error),
+            });
+          }
+
+          // Clear MMKV (non-sensitive persisted UI state).
+          try {
+            mmkvStorage.clearAll();
+          } catch (error) {
+            logger.warn('Failed to clear MMKV on logout', {
+              message: error instanceof Error ? error.message : String(error),
+            });
+          }
+
           saveTokens(null, null);
           set({
             user: null,

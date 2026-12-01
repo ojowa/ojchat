@@ -256,7 +256,7 @@ export function useTypingIndicator(conversationId: string | undefined) {
       }
     };
 
-    const socket = (socketManager as any).chatSocket;
+    const socket = socketManager.getChatSocket();
     if (socket) {
       socket.on(SOCKET_EVENTS.USER_TYPING, handleTypingStart);
       socket.on(SOCKET_EVENTS.USER_TYPING_STOP, handleTypingStop);

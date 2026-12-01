@@ -287,6 +287,34 @@ async function excludeDatabaseFromIosBackup(): Promise<void> {
   }
 }
 
+/**
+ * Wipes every app-owned table so a logged-out user cannot read the previous
+ * account's data (audit C4). The `_migrations` table is preserved so the next
+ * open re-runs migrations against a clean schema; every other table is deleted.
+ */
+export async function wipeLocalDatabase(): Promise<void> {
+  const db = await getDatabase();
+  await db.execAsync('BEGIN TRANSACTION;');
+  try {
+    await db.execAsync(`
+      DELETE FROM local_messages;
+      DELETE FROM local_conversations;
+      DELETE FROM local_profile_cache;
+      DELETE FROM local_feed_cache;
+      DELETE FROM local_preferences;
+      DELETE FROM local_sync_outbox;
+      DELETE FROM local_encryption_keys;
+      DELETE FROM id_mappings;
+      DELETE FROM sync_metadata;
+      DELETE FROM sync_queue;
+    `);
+    await db.execAsync('COMMIT;');
+  } catch (error) {
+    await db.execAsync('ROLLBACK;');
+    throw new Error(`Failed to wipe local database: ${error}`);
+  }
+}
+
 async function runMigrations(db: SQLiteDatabase): Promise<void> {
   await db.execAsync(`
     CREATE TABLE IF NOT EXISTS _migrations (

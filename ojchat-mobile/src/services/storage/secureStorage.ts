@@ -30,8 +30,22 @@ async function tryOrThrow<T>(
   }
 }
 
+/**
+ * All keys ever written through this store, so `clear()` can remove them
+ * individually. `Keychain.resetGenericPassword({ service })` matches service
+ * names exactly, but every key is stored under `service: `${SERVICE_NAME}.${key}``,
+ * so resetting the bare `SERVICE_NAME` matches nothing — that was the no-op
+ * bug behind audit C4.
+ */
+const STORED_KEYS: string[] = [];
+
+export function registerSecureKey(key: string): void {
+  if (!STORED_KEYS.includes(key)) STORED_KEYS.push(key);
+}
+
 export const secureStorage = {
   async set(key: string, value: string): Promise<void> {
+    registerSecureKey(key);
     await tryOrThrow('set', key, () =>
       Keychain.setGenericPassword(key, value, {
         service: `${SERVICE_NAME}.${key}`,
@@ -62,6 +76,16 @@ export const secureStorage = {
   },
 
   async clear(): Promise<void> {
-    await tryOrThrow('clear', '*', () => Keychain.resetGenericPassword({ service: SERVICE_NAME }));
+    const errors: unknown[] = [];
+    for (const key of [...STORED_KEYS]) {
+      try {
+        await Keychain.resetGenericPassword({ service: `${SERVICE_NAME}.${key}` });
+      } catch (err) {
+        errors.push(err);
+      }
+    }
+    if (errors.length > 0) {
+      throw new SecureStorageError('clear', '*', errors);
+    }
   },
 };

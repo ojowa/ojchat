@@ -40,6 +40,7 @@ import { borderRadius } from '../../theme/borderRadius';
 import { Message, CallEvent } from '../../types/chat';
 import { apiClient } from '../../services/api/apiClient';
 import { randomUUID } from '../../services/crypto/aesCrypto';
+import { throttle } from '../../utils/throttle';
 import { matchApi } from '../../services/api/matchApi';
 import SocketManager from '../../socket/SocketManager';
 import { logger } from '../../utils/logger';
@@ -118,6 +119,22 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
   const userId = useAppStore((s) => s.user?.id);
   const flatListRef = useRef<FlashList<FeedItem>>(null);
   const typingUsers = useTypingIndicator(conversationId);
+
+  // Socket-based typing with 3s throttling: one `typing.start` per burst of
+  // keystrokes, then `typing.stop` 3s after the last keystroke (audit H3).
+  // Throttled so the socket is not flooded on every keystroke.
+  const socketManagerRef = useRef(SocketManager.getInstance());
+  const typingStopTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const throttledTypingStart = useRef(
+    throttle((cid: string) => socketManagerRef.current.sendTypingStart(cid), 3000),
+  ).current;
+
+  const scheduleTypingStop = useCallback((cid: string) => {
+    if (typingStopTimer.current) clearTimeout(typingStopTimer.current);
+    typingStopTimer.current = setTimeout(() => {
+      socketManagerRef.current.sendTypingStop(cid);
+    }, 3000);
+  }, []);
   const [replyTo, setReplyTo] = useState<{ id: string; content: string } | null>(null);
   const [callEvents, setCallEvents] = useState<FeedItem[]>([]);
   const {
@@ -169,7 +186,24 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     if (lastMessageId) {
       socketManager.markRead(conversationId, lastMessageId);
     }
-  }, [isFocused, conversationId, lastMessageId, markAsReadMutate, socketManager]);
+    // Persist a per-message read receipt so the server records that this
+    // user read each unread message they received (audit H1). Only messages
+    // sent by the other participant need an acknowledgment.
+    (async () => {
+      const currentUserId = useAppStore.getState().user?.id;
+      if (!currentUserId) return;
+      for (const message of data?.messages || []) {
+        if (message.senderId === currentUserId) continue;
+        if (message.status === 'read') continue;
+        try {
+          await chatApi.markMessageAsRead(conversationId, message.id);
+          useAppStore.getState().updateMessage(message.id, { status: 'read' });
+        } catch {
+          // Best-effort: a failed read receipt must not block focus.
+        }
+      }
+    })();
+  }, [isFocused, conversationId, lastMessageId, markAsReadMutate, socketManager, data]);
 
   useEffect(() => {
     if (conversationId || !otherUserId) return;
@@ -548,7 +582,9 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
           onSendImage={handleSendImage}
           onSendVoice={handleSendVoice}
           onTyping={() => {
-            if (conversationId) chatApi.sendTyping(conversationId);
+            if (!conversationId) return;
+            throttledTypingStart(conversationId);
+            scheduleTypingStop(conversationId);
           }}
           replyTo={replyTo}
           onCancelReply={handleCancelReply}

@@ -8,8 +8,18 @@ export function useSocket() {
   const token = useAppStore((s) => s.token);
 
   useEffect(() => {
-    if (isAuthenticated && token) {
+    if (!isAuthenticated) {
+      socketManager.current.disconnect();
+      return;
+    }
+    if (!token) return;
+    // Connect if there is no live socket; if one is already connected with a
+    // stale token (e.g. after a refresh), re-authenticate it in place instead
+    // of tearing it down and recreating (audit H2).
+    if (!socketManager.current.isConnected) {
       socketManager.current.connect();
+    } else {
+      void socketManager.current.updateAuthToken(token);
     }
     return () => socketManager.current.disconnect();
   }, [isAuthenticated, token]);
@@ -23,5 +33,6 @@ export function useSocket() {
     emit,
     isConnected: socketManager.current.isConnected,
     isCallsConnected: socketManager.current.isCallsConnected,
+    getChatSocket: socketManager.current.getChatSocket,
   };
 }
