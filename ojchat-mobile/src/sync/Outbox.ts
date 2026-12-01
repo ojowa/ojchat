@@ -49,10 +49,18 @@ export class Outbox {
 
     switch (entityType) {
       case 'message':
+        // ON CONFLICT DO UPDATE, never INSERT OR REPLACE: a REPLACE would
+        // reset is_deleted to 0 and drop is_read/reply_to_id/media_url,
+        // resurrecting a message the user already deleted (audit H5 #4).
         await db.runAsync(
-          `INSERT OR REPLACE INTO local_messages
-           (id, conversation_id, sender_id, content, content_type, is_sent, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 0, ?, ?)`,
+          `INSERT INTO local_messages
+             (id, conversation_id, sender_id, content, content_type, is_sent, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?, ?)
+           ON CONFLICT(id) DO UPDATE SET
+             content = excluded.content,
+             content_type = excluded.content_type,
+             is_sent = 0,
+             updated_at = excluded.updated_at`,
           [
             entityId,
             payload.conversationId,

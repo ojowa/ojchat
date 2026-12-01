@@ -43,6 +43,11 @@ const DEFAULT_CONFIG: SyncConfig = {
 };
 
 export class SyncEngine {
+  /**
+   * Window (ms) re-requested behind the stored cursor on every pull, so a
+   * row sitting exactly on the cursor boundary is never skipped.
+   */
+  private static readonly PULL_OVERLAP_MS = 5000;
   private static instance: SyncEngine;
   private isSyncing = false;
   private syncInterval: ReturnType<typeof setInterval> | null = null;
@@ -228,24 +233,34 @@ export class SyncEngine {
 
   private async pullUpdates(): Promise<void> {
     const lastSync = await this.getLastSyncTimestamp();
+    // Re-request a small window behind the cursor. The server's `since`
+    // boundary (> vs >=) is unverified and either clock may drift, so a row
+    // sitting exactly on the cursor has to be fetched again rather than
+    // skipped. Every write below is an idempotent upsert, so the overlap is
+    // free (audit H5 #3).
+    const since = Math.max(0, lastSync - SyncEngine.PULL_OVERLAP_MS);
     let latestSync = lastSync;
+    let allSucceeded = true;
+
+    const results = await Promise.all([
+      apiClient.get(`${ENDPOINTS.CHAT.SYNC}?since=${since}`).catch(() => null),
+      apiClient.get(`${ENDPOINTS.MATCHING.SYNC}?since=${since}`).catch(() => null),
+      apiClient.get(`${ENDPOINTS.USERS.SYNC}?since=${since}`).catch(() => null),
+    ]);
+
+    if (results.some((result) => result === null)) {
+      // A failed endpoint must not look like "no new rows": the cursor is
+      // held so the next pull re-requests the whole window (audit H5 #2).
+      allSucceeded = false;
+      console.warn('Pull updates partially failed; holding sync cursor', { lastSync });
+    }
+
+    const [messagesRes, matchesRes, profileRes] = results;
 
     try {
-      const [messagesRes, matchesRes, profileRes] = await Promise.all([
-        apiClient
-          .get(`${ENDPOINTS.CHAT.SYNC}?since=${lastSync}`)
-          .catch(() => ({ data: { data: [] } })),
-        apiClient
-          .get(`${ENDPOINTS.MATCHING.SYNC}?since=${lastSync}`)
-          .catch(() => ({ data: { data: [] } })),
-        apiClient
-          .get(`${ENDPOINTS.USERS.SYNC}?since=${lastSync}`)
-          .catch(() => ({ data: { data: null } })),
-      ]);
-
-      const msgData = messagesRes.data?.data ?? messagesRes.data;
-      const matchData = matchesRes.data?.data ?? matchesRes.data;
-      const profileData = profileRes.data?.data ?? profileRes.data;
+      const msgData = messagesRes?.data?.data ?? messagesRes?.data;
+      const matchData = matchesRes?.data?.data ?? matchesRes?.data;
+      const profileData = profileRes?.data?.data ?? profileRes?.data;
 
       const messages = unwrapList(msgData, 'messages');
       const matches = unwrapList(matchData, 'matches');
@@ -265,14 +280,22 @@ export class SyncEngine {
 
       if (profile) {
         await this.saveIncomingProfile(profile);
-        const profileTime = profile.updatedAt ? new Date(profile.updatedAt).getTime() : Date.now();
+        // Never fall back to Date.now() (audit H5 #1): the cursor is compared
+        // against server timestamps, so jumping to the client clock would
+        // permanently skip every row created between the last server
+        // timestamp and now. Without a server timestamp the cursor simply
+        // does not move.
+        const parsedProfileTime = profile.updatedAt ? new Date(profile.updatedAt).getTime() : NaN;
+        const profileTime = Number.isFinite(parsedProfileTime) ? parsedProfileTime : lastSync;
         if (profileTime > latestSync) latestSync = profileTime;
       }
 
-      if (latestSync > lastSync) {
+      if (allSucceeded && latestSync > lastSync) {
         await this.setLastSyncTimestamp(latestSync);
       }
     } catch (error) {
+      // Nothing is written on a throw, so the cursor stays where it was and
+      // the failed window is re-requested on the next pull.
       console.error('Pull updates failed:', error);
     }
   }

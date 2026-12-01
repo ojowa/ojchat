@@ -1,7 +1,8 @@
-import { getDatabase } from '../database/connection';
-import { ENDPOINTS } from '../constants/endpoints';
-import { apiClient } from '../services/api/apiClient';
+import { Outbox } from './Outbox';
 import { SyncEngine } from './SyncEngine';
+import { ENDPOINTS } from '../constants/endpoints';
+import { getDatabase } from '../database/connection';
+import { apiClient } from '../services/api/apiClient';
 
 jest.mock('../database/connection', () => ({
   getDatabase: jest.fn(),
@@ -211,5 +212,162 @@ describe('C2: pull-sync persistence', () => {
     );
     expect(cursorCall).toBeDefined();
     expect(Number(cursorCall![1][0])).toBe(bareMessageTime);
+  });
+});
+
+describe('H5: sync cursor safety', () => {
+  const STORED_CURSOR = 1700000000000;
+
+  const mockStoredCursor = (value: number | null) => {
+    jest
+      .mocked(getFirstAsync)
+      .mockImplementation(((sql: string) =>
+        String(sql).includes('last_sync_timestamp')
+          ? Promise.resolve(value === null ? null : { value: String(value) })
+          : Promise.resolve(null)) as any);
+  };
+
+  const findCursorWrite = () =>
+    runAsync.mock.calls.find(([sql]) => String(sql).includes('last_sync_timestamp'));
+
+  const emptyEndpoints = (url: string) => {
+    const target = String(url);
+    if (target.startsWith(ENDPOINTS.CHAT.SYNC)) return Promise.resolve({ data: { messages: [] } });
+    if (target.startsWith(ENDPOINTS.MATCHING.SYNC))
+      return Promise.resolve({ data: { matches: [] } });
+    return Promise.resolve({ data: { data: null } });
+  };
+
+  test('holds the cursor when one endpoint fails instead of skipping its window', async () => {
+    mockStoredCursor(STORED_CURSOR);
+    jest.mocked(apiClient.get).mockImplementation(((url: string) => {
+      const target = String(url);
+      if (target.startsWith(ENDPOINTS.MATCHING.SYNC)) return Promise.reject(new Error('500'));
+      if (target.startsWith(ENDPOINTS.CHAT.SYNC)) {
+        return Promise.resolve({
+          data: {
+            messages: [
+              {
+                id: 'msg-h5',
+                conversationId: 'conv-1',
+                senderId: 'peer-1',
+                content: 'hi',
+                createdAt: '2026-12-01T14:00:00.000Z',
+              },
+            ],
+          },
+        }) as any;
+      }
+      return emptyEndpoints(url);
+    }) as any);
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    await (engine as any).pullUpdates();
+
+    // The endpoint that answered still lands...
+    expect(runAsync).toHaveBeenCalledWith(
+      expect.stringContaining('INSERT INTO local_conversations'),
+      expect.arrayContaining(['conv-1']),
+    );
+    // ...but the cursor must not advance past the window we failed to read,
+    // otherwise those messages are never requested again.
+    expect(findCursorWrite()).toBeUndefined();
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  test('never jumps the cursor to the client clock when the profile has no updatedAt', async () => {
+    mockStoredCursor(STORED_CURSOR);
+    jest.mocked(apiClient.get).mockImplementation(((url: string) => {
+      const target = String(url);
+      if (target.startsWith(ENDPOINTS.USERS.SYNC)) {
+        return Promise.resolve({ data: { data: { userId: 'user-1', fullName: 'No Timestamps' } } });
+      }
+      return emptyEndpoints(url);
+    }) as any);
+
+    await (engine as any).pullUpdates();
+
+    expect(findCursorWrite()).toBeUndefined();
+  });
+
+  test('advances the cursor to a server-issued profile timestamp', async () => {
+    mockStoredCursor(STORED_CURSOR);
+    const profileTime = new Date('2026-12-01T15:00:00.000Z').getTime();
+    jest.mocked(apiClient.get).mockImplementation(((url: string) => {
+      const target = String(url);
+      if (target.startsWith(ENDPOINTS.USERS.SYNC)) {
+        return Promise.resolve({
+          data: { data: { userId: 'user-1', updatedAt: '2026-12-01T15:00:00.000Z' } },
+        });
+      }
+      return emptyEndpoints(url);
+    }) as any);
+
+    await (engine as any).pullUpdates();
+
+    const cursorCall = findCursorWrite();
+    expect(cursorCall).toBeDefined();
+    expect(Number(cursorCall![1][0])).toBe(profileTime);
+  });
+
+  test('re-requests an overlap window so boundary rows are not skipped', async () => {
+    mockStoredCursor(STORED_CURSOR);
+    jest.mocked(apiClient.get).mockImplementation(((url: string) => emptyEndpoints(url)) as any);
+
+    await (engine as any).pullUpdates();
+
+    const urls = jest
+      .mocked(apiClient.get)
+      .mock.calls.map(([url]) => String(url))
+      .filter((url) => url.includes('since='));
+    expect(urls).toHaveLength(3);
+    for (const url of urls) {
+      expect(url).toContain(`since=${STORED_CURSOR - 5000}`);
+    }
+  });
+
+  test('keeps the first pull on since=0', async () => {
+    mockStoredCursor(null);
+    jest.mocked(apiClient.get).mockImplementation(((url: string) => emptyEndpoints(url)) as any);
+
+    await (engine as any).pullUpdates();
+
+    const urls = jest
+      .mocked(apiClient.get)
+      .mock.calls.map(([url]) => String(url))
+      .filter((url) => url.includes('since='));
+    expect(urls).toHaveLength(3);
+    for (const url of urls) {
+      expect(url).toContain('since=0');
+    }
+  });
+
+  test('a re-pulled message never resets is_deleted (audit H5 #4)', async () => {
+    await (engine as any).saveIncomingMessage({
+      id: 'msg-deleted',
+      conversationId: 'conv-1',
+      senderId: 'peer-1',
+      content: 'deleted once',
+      createdAt: '2026-12-01T16:00:00.000Z',
+    });
+
+    const [messageSql] = runAsync.mock.calls[1];
+    expect(messageSql).toContain('ON CONFLICT(id) DO UPDATE');
+    // Writing is_deleted = 0 here would resurrect a message the user deleted.
+    expect(messageSql).not.toMatch(/is_deleted/);
+  });
+
+  test('the outbox placeholder write also preserves is_deleted', async () => {
+    await (Outbox as any).writeToLocal('message', 'msg-local-1', {
+      conversationId: 'conv-1',
+      senderId: 'me',
+      content: 'pending',
+    });
+
+    const [messageSql] = runAsync.mock.calls[0];
+    expect(messageSql).toContain('ON CONFLICT(id) DO UPDATE');
+    expect(messageSql).not.toMatch(/is_deleted/);
+    expect(messageSql).not.toContain('INSERT OR REPLACE');
   });
 });
