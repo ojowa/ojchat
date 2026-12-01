@@ -29,7 +29,9 @@ export const MATCH_EVENTS = {
   MATCH_CREATED: 'match.created',
   MATCH_MUTUAL: 'match.mutual',
   SUPER_LIKE_SENT: 'super_like.sent',
-  UNMATCH: 'unmatch',
+  // Domain event name — matches MatchEventsHandler's `@OnEvent('match.unmatch')`.
+  UNMATCH: 'match.unmatch',
+  MATCH_REMOVED: 'match.removed',
 } as const;
 
 export const CHAT_EVENTS = {

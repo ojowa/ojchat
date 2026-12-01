@@ -1,5 +1,6 @@
-import { Test } from '@nestjs/testing';
+import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { UsersService } from './users.service';
 import { DeckCacheService } from '../matching/deck-cache.service';
 import {
@@ -7,6 +8,7 @@ import {
   Block,
   DailyStreak,
   Interest,
+  Match,
   Photo,
   Profile,
   ProfileInterest,
@@ -53,15 +55,19 @@ const makeProfile = () => ({
 
 describe('UsersService.getPublicProfile (privacy redaction)', () => {
   let service: UsersService;
+  let moduleRef: TestingModule;
 
   beforeEach(async () => {
-    const moduleRef = await Test.createTestingModule({
+    moduleRef = await Test.createTestingModule({
       providers: [
         UsersService,
         { provide: getRepositoryToken(User), useValue: { findOne: jest.fn() } },
         { provide: getRepositoryToken(Profile), useValue: { findOne: jest.fn() } },
         { provide: getRepositoryToken(UserPreference), useValue: {} },
-        { provide: getRepositoryToken(Block), useValue: { findOne: jest.fn() } },
+        {
+          provide: getRepositoryToken(Block),
+          useValue: { findOne: jest.fn(), create: jest.fn(), save: jest.fn() },
+        },
         { provide: getRepositoryToken(Report), useValue: {} },
         { provide: getRepositoryToken(Photo), useValue: { find: jest.fn() } },
         { provide: getRepositoryToken(UserPrompt), useValue: {} },
@@ -71,6 +77,8 @@ describe('UsersService.getPublicProfile (privacy redaction)', () => {
         { provide: getRepositoryToken(DailyStreak), useValue: {} },
         { provide: getRepositoryToken(Interest), useValue: {} },
         { provide: getRepositoryToken(ProfileInterest), useValue: { find: jest.fn() } },
+        { provide: getRepositoryToken(Match), useValue: { find: jest.fn(), update: jest.fn() } },
+        { provide: EventEmitter2, useValue: { emit: jest.fn() } },
         {
           // The deck cache (audit B4). Disabled by default: without
           // REDIS_URL every cache call is a no-op.
@@ -125,10 +133,48 @@ describe('UsersService.getPublicProfile (privacy redaction)', () => {
     expect(result.profile?.firstName).toBe('Ada');
   });
 
-  it('does not leak the other user\'s contact details', async () => {
+  it("does not leak the other user's contact details", async () => {
     const result = await service.getPublicProfile('user-2', 'viewer-1');
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain('ada@example.com');
     expect(serialized).not.toContain('+15550000000');
+  });
+
+  it('ends the match and tells both devices to purge the thread (audit H4)', async () => {
+    const blockRepo = moduleRef.get<any>(getRepositoryToken(Block));
+    const matchRepo = moduleRef.get<any>(getRepositoryToken(Match));
+    const eventEmitter = moduleRef.get(EventEmitter2);
+
+    blockRepo.create.mockReturnValue({ blockerId: 'user-1', blockedId: 'user-2' });
+    blockRepo.save.mockImplementation(async (block: any) => ({ ...block, id: 'block-1' }));
+    matchRepo.find.mockResolvedValue([
+      {
+        id: 'match-active',
+        user1Id: 'user-2',
+        user2Id: 'user-1',
+        conversationId: 'conversation-1',
+        isActive: true,
+      },
+      {
+        id: 'match-already-ended',
+        user1Id: 'user-1',
+        user2Id: 'user-2',
+        conversationId: 'conversation-2',
+        isActive: false,
+      },
+    ]);
+    matchRepo.update.mockResolvedValue(undefined);
+
+    await service.blockUser('user-1', 'user-2');
+
+    expect(matchRepo.update).toHaveBeenCalledTimes(1);
+    expect(matchRepo.update).toHaveBeenCalledWith('match-active', { isActive: false });
+    expect(eventEmitter.emit).toHaveBeenCalledWith('match.unmatch', {
+      matchId: 'match-active',
+      userId: 'user-1',
+      user1Id: 'user-2',
+      user2Id: 'user-1',
+      conversationId: 'conversation-1',
+    });
   });
 });

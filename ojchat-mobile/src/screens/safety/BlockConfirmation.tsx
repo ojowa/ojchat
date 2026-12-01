@@ -7,6 +7,7 @@ import { ENDPOINTS } from '../../constants/endpoints';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import { purgeThread } from '../../utils/purgeThread';
 
 interface BlockConfirmationProps {
   route?: { params?: { userId: string; userName: string } };
@@ -21,6 +22,8 @@ const BlockConfirmation: React.FC<BlockConfirmationProps> = ({ route, navigation
     setLoading(true);
     try {
       await apiClient.post(ENDPOINTS.USERS.BLOCK(userId));
+      // A blocked match must not leave a resurrectable thread behind (audit H4).
+      await purgeThread({ otherUserId: userId });
       navigation.goBack();
     } catch {
       Alert.alert('Error', 'Failed to block user. Please try again.');

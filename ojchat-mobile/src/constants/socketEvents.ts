@@ -16,6 +16,7 @@ export const SOCKET_EVENTS = {
   USER_TYPING_STOP: 'user.typing.stop',
   MATCH_CREATED: 'match.created',
   MATCH_MUTUAL: 'match.mutual',
+  MATCH_REMOVED: 'match.removed',
   CALL_INITIATED: 'call.initiated',
   CALL_RINGING: 'call.ringing',
   CALL_ANSWERED: 'call.answered',

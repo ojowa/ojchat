@@ -81,7 +81,18 @@ export class ChatService {
     const convIds = participations.map((p) => p.conversationId);
     if (convIds.length === 0) return { conversations: [], meta: { page, limit, hasMore: false } };
 
-    const conversations = await this.convRepo.findByIds(convIds);
+    const fetchedConversations = await this.convRepo.findByIds(convIds);
+
+    // A conversation whose match was removed (unmatch/block) must not come
+    // back on refetch — otherwise the thread resurrects after a purge (audit H4).
+    const linkedMatches = await this.matchRepo.find({ where: { conversationId: In(convIds) } });
+    const hiddenConversationIds = new Set(
+      linkedMatches
+        .filter((match) => !match.isActive && match.conversationId)
+        .map((match) => match.conversationId as string),
+    );
+    const conversations = fetchedConversations.filter((c) => !hiddenConversationIds.has(c.id));
+
     const allParticipantIds = new Set<string>();
     const convParticipantMap = new Map<string, string[]>();
     for (const p of participations) {

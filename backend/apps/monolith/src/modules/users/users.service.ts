@@ -2,6 +2,7 @@ import { Injectable, NotFoundException, BadRequestException } from '@nestjs/comm
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
   User,
   Profile,
@@ -16,8 +17,10 @@ import {
   DailyStreak,
   Interest,
   ProfileInterest,
+  Match,
 } from '@app/common/entities';
 import { calculateAge, redactProfile } from '@app/common/privacy';
+import { MATCH_EVENTS } from '@app/common/constants';
 import { DeckCacheService } from '../matching/deck-cache.service';
 
 @Injectable()
@@ -38,7 +41,9 @@ export class UsersService {
     @InjectRepository(Interest) private interestRepo: Repository<Interest>,
     @InjectRepository(ProfileInterest)
     private profileInterestRepo: Repository<ProfileInterest>,
+    @InjectRepository(Match) private matchRepo: Repository<Match>,
     private readonly deckCache: DeckCacheService,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   async getMe(userId: string) {
@@ -198,6 +203,26 @@ export class UsersService {
     // A blocked user leaves both decks immediately (audit §4.8) — the
     // blocker must not see them and they must not see the blocker.
     await this.deckCache.invalidatePair(userId, targetUserId);
+
+    // A blocked pair can no longer chat either: deactivate any match so both
+    // sides drop the thread instead of resurrecting it on refetch (audit H4).
+    const matches = await this.matchRepo.find({
+      where: [
+        { user1Id: userId, user2Id: targetUserId },
+        { user1Id: targetUserId, user2Id: userId },
+      ],
+    });
+    const activeMatches = matches.filter((match) => match.isActive);
+    for (const match of activeMatches) {
+      await this.matchRepo.update(match.id, { isActive: false });
+      this.eventEmitter.emit(MATCH_EVENTS.UNMATCH, {
+        matchId: match.id,
+        userId,
+        user1Id: match.user1Id,
+        user2Id: match.user2Id,
+        conversationId: match.conversationId ?? null,
+      });
+    }
 
     return saved;
   }

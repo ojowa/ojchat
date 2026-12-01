@@ -50,4 +50,29 @@ describe('ChatEventsHandler', () => {
       expect.any(Object),
     );
   });
+
+  it('pushes match.removed to both participants when a match ends (audit H4)', () => {
+    const sendToUser = jest.fn();
+    const handler = new ChatEventsHandler({ sendToUser } as unknown as ChatGateway);
+
+    handler.handleUnmatch({
+      matchId: 'match-1',
+      userId: 'user-1',
+      user1Id: 'user-1',
+      user2Id: 'user-2',
+      conversationId: 'conversation-1',
+    });
+
+    expect(sendToUser).toHaveBeenCalledTimes(2);
+    expect(sendToUser).toHaveBeenNthCalledWith(1, 'user-1', 'match.removed', {
+      matchId: 'match-1',
+      conversationId: 'conversation-1',
+      removedBy: 'user-1',
+    });
+    expect(sendToUser).toHaveBeenNthCalledWith(2, 'user-2', 'match.removed', {
+      matchId: 'match-1',
+      conversationId: 'conversation-1',
+      removedBy: 'user-1',
+    });
+  });
 });

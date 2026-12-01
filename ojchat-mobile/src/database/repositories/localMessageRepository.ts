@@ -147,4 +147,28 @@ export class LocalMessageRepository {
       id,
     ]);
   }
+
+  /** Resolves the local conversation belonging to another user, if cached. */
+  static async findConversationIdByOtherUser(otherUserId: string): Promise<string | null> {
+    const db = await getDatabase();
+    const row = await db.getFirstAsync<{ id: string }>(
+      `SELECT id FROM local_conversations
+       WHERE other_user_id = ?
+       ORDER BY COALESCE(last_message_at, updated_at) DESC
+       LIMIT 1`,
+      [otherUserId],
+    );
+    return row?.id ?? null;
+  }
+
+  /**
+   * Removes a conversation and its messages from the local-first tables.
+   * Messages go first because local_messages has a foreign key to the
+   * conversation row.
+   */
+  static async removeConversation(conversationId: string): Promise<void> {
+    const db = await getDatabase();
+    await db.runAsync('DELETE FROM local_messages WHERE conversation_id = ?', [conversationId]);
+    await db.runAsync('DELETE FROM local_conversations WHERE id = ?', [conversationId]);
+  }
 }

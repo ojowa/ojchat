@@ -58,6 +58,7 @@ interface AppState {
   removeMessage: (id: string) => void;
   markMessagesRead: (conversationId: string) => void;
   addNewMatch: (match: Match) => void;
+  removeMatch: (matchId: string | null, otherUserId: string | null) => void;
   clearPendingMatch: () => void;
   logout: () => void;
 }
@@ -65,6 +66,15 @@ interface AppState {
 let queryClientRef: QueryClient | null = null;
 export function bindQueryClient(client: QueryClient) {
   queryClientRef = client;
+}
+
+/**
+ * Read access to the bound query client for code that runs outside React
+ * (socket handlers, unmatch/block flows). Returns null before the app binds
+ * its client, e.g. during tests that do not exercise queries.
+ */
+export function getQueryClient(): QueryClient | null {
+  return queryClientRef;
 }
 
 const appPersistStorage = {
@@ -270,6 +280,18 @@ export const useAppStore = create<AppState>()(
               return { pendingNewMatch: match };
             }
             return { matches: [match, ...state.matches], pendingNewMatch: match };
+          }),
+        removeMatch: (matchId, otherUserId) =>
+          set((state) => {
+            if (!matchId && !otherUserId) return {};
+            const isSame = (match: Match) =>
+              (!!matchId && match.id === matchId) ||
+              (!!otherUserId && match.otherUser?.id === otherUserId);
+            const pendingNewMatch = state.pendingNewMatch;
+            return {
+              matches: state.matches.filter((match) => !isSame(match)),
+              pendingNewMatch: pendingNewMatch && isSame(pendingNewMatch) ? null : pendingNewMatch,
+            };
           }),
         clearPendingMatch: () => set({ pendingNewMatch: null }),
         logout: () => {

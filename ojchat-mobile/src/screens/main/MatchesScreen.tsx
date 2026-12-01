@@ -24,6 +24,7 @@ import { Match } from '../../types/match';
 import { matchApi } from '../../services/api/matchApi';
 
 import { logger } from '../../utils/logger';
+import { purgeThread } from '../../utils/purgeThread';
 export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigation }) => {
   const { data, isLoading, isError, refetch } = useMatches();
   const [refreshing, setRefreshing] = useState(false);
@@ -35,7 +36,8 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
   }, [refetch]);
 
   const handleUnmatch = useCallback(
-    async (matchId: string, otherName: string) => {
+    async (match: Match) => {
+      const otherName = match.otherUser?.fullName || 'Unknown';
       Alert.alert(
         'Unmatch',
         `Are you sure you want to unmatch ${otherName}? This cannot be undone.`,
@@ -46,7 +48,14 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
             style: 'destructive',
             onPress: async () => {
               try {
-                await matchApi.unmatch(matchId);
+                await matchApi.unmatch(match.id);
+                // Drop the thread from the caches, the local database and the
+                // in-memory matches before the list refetches (audit H4).
+                await purgeThread({
+                  matchId: match.id,
+                  conversationId: match.conversationId ?? null,
+                  otherUserId: match.otherUser?.id ?? null,
+                });
                 await refetch();
               } catch (err) {
                 Alert.alert('Error', 'Failed to unmatch. Please try again.');
@@ -110,7 +119,6 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
             renderItem={({ item }) => {
               const otherId = item.otherUser?.id;
               const conversationId = item.conversationId;
-              const otherName = item.otherUser?.fullName || 'Unknown';
               return (
                 <View style={styles.matchRow}>
                   <View style={styles.matchRowContent}>
@@ -167,7 +175,7 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
                   </View>
                   <TouchableOpacity
                     style={styles.unmatchButton}
-                    onPress={() => handleUnmatch(item.id, otherName)}
+                    onPress={() => handleUnmatch(item)}
                     activeOpacity={0.7}
                   >
                     <Ionicons name="person-remove-outline" size={20} color={colors.white} />

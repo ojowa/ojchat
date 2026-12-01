@@ -81,6 +81,7 @@ class SocketManager {
     this.chatSocket.on(SOCKET_EVENTS.USER_OFFLINE, this.presenceHandler.onUserOffline);
     this.chatSocket.on(SOCKET_EVENTS.MATCH_CREATED, this.matchHandler.onNewMatch);
     this.chatSocket.on(SOCKET_EVENTS.MATCH_MUTUAL, this.matchHandler.onLikeReceived);
+    this.chatSocket.on(SOCKET_EVENTS.MATCH_REMOVED, this.matchHandler.onMatchRemoved);
 
     this.chatSocket.on('connect', () => {
       this.reconnectAttempts = 0;

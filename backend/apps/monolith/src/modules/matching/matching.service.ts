@@ -31,6 +31,7 @@ import {
   Outbox,
   UserStatus,
 } from '@app/common/entities';
+import { MATCH_EVENTS } from '@app/common/constants';
 import { OutboxService } from './outbox.service';
 import {
   redactProfile,
@@ -74,7 +75,7 @@ const RESTRICTED_STATUSES = new Set<UserStatus>([
  * RADIUS_EXPAND — first radius-expansion multiplier (1× → 1.5× → country).
  */
 const NEWBIE_DAYS = 7;
-const NEWBIE_BOOST = 0.20;
+const NEWBIE_BOOST = 0.2;
 const RADIUS_EXPAND = 1.5;
 
 function isNewbieUser(user: { createdAt?: Date | null } | null): boolean {
@@ -305,10 +306,13 @@ export class MatchingService {
     ctx: FeedContext,
     page: number,
     limit: number,
-  ): Promise<{ candidates: FeedCandidate[]; meta: { page: number; limit: number; hasMore: boolean; expandSearch: boolean } }> {
+  ): Promise<{
+    candidates: FeedCandidate[];
+    meta: { page: number; limit: number; hasMore: boolean; expandSearch: boolean };
+  }> {
     const stages: Array<number | null> = page === 1 ? [1, RADIUS_EXPAND, null] : [1];
 
-    let allCandidates: FeedCandidate[] = [];
+    const allCandidates: FeedCandidate[] = [];
     const seenIds = new Set<string>();
     let expandSearch = false;
 
@@ -322,11 +326,7 @@ export class MatchingService {
       };
 
       const remaining = limit - allCandidates.length;
-      const { candidates } = await this.serveFromDatabase(
-        stageCtx,
-        page,
-        remaining,
-      );
+      const { candidates } = await this.serveFromDatabase(stageCtx, page, remaining);
 
       // De-duplicate across radius stages in application code (a candidate
       // inside the normal radius is also inside the 1.5× radius). This keeps
@@ -365,7 +365,11 @@ export class MatchingService {
     ctx: FeedContext,
     page: number,
     limit: number,
-  ): Promise<{ candidates: FeedCandidate[]; myInterestIds: Set<string>; newbieCandidateIds: Set<string> }> {
+  ): Promise<{
+    candidates: FeedCandidate[];
+    myInterestIds: Set<string>;
+    newbieCandidateIds: Set<string>;
+  }> {
     const users = await this.buildCandidateQuery(ctx)
       .skip((page - 1) * limit)
       .take(limit)
@@ -411,7 +415,9 @@ export class MatchingService {
     });
     const viewerGender = viewer?.gender ?? null;
     const viewerAge = viewer?.dateOfBirth
-      ? Math.floor((Date.now() - new Date(viewer.dateOfBirth).getTime()) / (365.25 * 24 * 60 * 60 * 1000))
+      ? Math.floor(
+          (Date.now() - new Date(viewer.dateOfBirth).getTime()) / (365.25 * 24 * 60 * 60 * 1000),
+        )
       : null;
     // Viewer is a newbie (account created within NEWBIE_DAYS) — newbie
     // candidates get a visibility boost in the feed (§4.10 cold start).
@@ -419,9 +425,7 @@ export class MatchingService {
     const viewerCountry = myProfile?.country ?? null;
 
     const passportOrigin =
-      pref?.passportEnabled &&
-      pref.passportLatitude != null &&
-      pref.passportLongitude != null
+      pref?.passportEnabled && pref.passportLatitude != null && pref.passportLongitude != null
         ? { lat: Number(pref.passportLatitude), lng: Number(pref.passportLongitude) }
         : null;
 
@@ -615,7 +619,11 @@ export class MatchingService {
     }
 
     if (opts.order !== false) {
-      if (pref?.passportEnabled && pref.passportLatitude != null && pref.passportLongitude != null) {
+      if (
+        pref?.passportEnabled &&
+        pref.passportLatitude != null &&
+        pref.passportLongitude != null
+      ) {
         // The location lives on `profiles`, not on `users` — the old query used
         // `u.longitude`/`u.latitude`, which does not exist and made every
         // passport-enabled feed request fail with a 500.
@@ -670,7 +678,7 @@ export class MatchingService {
     // drop invisible candidates without leaving the page short.
     const windowSize = limit + DeckCacheService.STALE_BUFFER;
 
-    let window = await this.deckCache.getWindow(ctx.userId, offset, windowSize);
+    const window = await this.deckCache.getWindow(ctx.userId, offset, windowSize);
     if (window.ids.length === 0) {
       // Cold deck — refill off the request path (audit §4.9): fire the refill
       // in the background and answer from the database path below. The refill
@@ -686,13 +694,13 @@ export class MatchingService {
     // deactivated, or the viewer may have changed their preferences. Every
     // cached candidate is therefore re-validated with the very same query —
     // and the very same filters — that produced it.
-    let visible = await this.filterVisible(ctx, window.ids);
-    let stale = window.ids.filter((id) => !visible.has(id));
+    const visible = await this.filterVisible(ctx, window.ids);
+    const stale = window.ids.filter((id) => !visible.has(id));
     if (stale.length > 0) {
       await this.deckCache.removeCandidates(ctx.userId, stale);
     }
 
-    let servedIds = window.ids.filter((id) => visible.has(id)).slice(0, limit);
+    const servedIds = window.ids.filter((id) => visible.has(id)).slice(0, limit);
     if (servedIds.length === 0) {
       // Everything in the window is stale — refill off the request path and
       // fall back to the database for this page.
@@ -734,7 +742,10 @@ export class MatchingService {
         .take(DeckCacheService.DECK_SIZE)
         .getMany();
 
-      await this.deckCache.replaceDeck(ctx.userId, users.map((u) => u.id));
+      await this.deckCache.replaceDeck(
+        ctx.userId,
+        users.map((u) => u.id),
+      );
     } catch {
       // A failed refill must never break the feed — the database path is
       // still there as a fallback.
@@ -851,9 +862,7 @@ export class MatchingService {
     const userIds = users.map((u) => u.id);
 
     const profiles =
-      userIds.length > 0
-        ? await this.profileRepo.find({ where: { userId: In(userIds) } })
-        : [];
+      userIds.length > 0 ? await this.profileRepo.find({ where: { userId: In(userIds) } }) : [];
     const profileIds = profiles.map((p) => p.id);
     const photos =
       profileIds.length > 0
@@ -877,10 +886,9 @@ export class MatchingService {
     // actually be non-zero. Previously `profileInterests` only contained the
     // candidates' interests, so this filter never matched the viewer's
     // profile id and the term was always 0.
-    const myProfileInterests =
-      ctx.myProfile?.id
-        ? await this.profileInterestRepo.find({ where: { profileId: ctx.myProfile.id } })
-        : [];
+    const myProfileInterests = ctx.myProfile?.id
+      ? await this.profileInterestRepo.find({ where: { profileId: ctx.myProfile.id } })
+      : [];
     const myInterestIds = new Set(myProfileInterests.map((pi) => pi.interestId));
 
     const profileMap = new Map(profiles.map((p) => [p.userId, p]));
@@ -911,9 +919,7 @@ export class MatchingService {
         // The radius was already enforced by the database; this only turns the
         // already-filtered page into a coarse bucket for the UI.
         const distanceKm =
-          ctx.distanceOrigin &&
-          profile?.latitude != null &&
-          profile?.longitude != null
+          ctx.distanceOrigin && profile?.latitude != null && profile?.longitude != null
             ? haversineDistanceKm(
                 ctx.distanceOrigin.lat,
                 ctx.distanceOrigin.lng,
@@ -1061,8 +1067,10 @@ export class MatchingService {
       const aNewbie = newbieCandidateIds.has(a.user.id) ? NEWBIE_BOOST : 0;
       const bNewbie = newbieCandidateIds.has(b.user.id) ? NEWBIE_BOOST : 0;
 
-      const aScore = ((a as any).overallScore || 0) + aInterestOverlap * 0.15 + aPlanBonus + aNewbie;
-      const bScore = ((b as any).overallScore || 0) + bInterestOverlap * 0.15 + bPlanBonus + bNewbie;
+      const aScore =
+        ((a as any).overallScore || 0) + aInterestOverlap * 0.15 + aPlanBonus + aNewbie;
+      const bScore =
+        ((b as any).overallScore || 0) + bInterestOverlap * 0.15 + bPlanBonus + bNewbie;
       return bScore - aScore;
     });
 
@@ -1765,6 +1773,17 @@ export class MatchingService {
     // An unmatched user is a candidate again — drop both decks so the
     // candidate is rediscovered instead of waiting for the deck to expire.
     await this.deckCache.invalidatePair(match.user1Id, match.user2Id);
+
+    // Both devices purge their local thread once they hear about it
+    // (audit H4): MatchEventsHandler mutes the requester's side and
+    // ChatEventsHandler pushes `match.removed` over the socket.
+    this.eventEmitter.emit(MATCH_EVENTS.UNMATCH, {
+      matchId,
+      userId,
+      user1Id: match.user1Id,
+      user2Id: match.user2Id,
+      conversationId: match.conversationId ?? null,
+    });
 
     return { unmatched: true };
   }

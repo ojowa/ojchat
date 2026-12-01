@@ -1,9 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { CHAT_EVENTS } from '@app/common/constants';
+import { CHAT_EVENTS, MATCH_EVENTS } from '@app/common/constants';
 
 import { ChatGateway } from './chat.gateway';
 import { CHAT_MESSAGE_SENT_EVENT, ChatMessageSentEvent } from './chat.events';
+
+/** Emitted by MatchingService.unmatch()/UsersService.blockUser(). */
+export interface MatchUnmatchEvent {
+  matchId: string;
+  userId: string;
+  user1Id: string;
+  user2Id: string;
+  conversationId: string | null;
+}
 
 @Injectable()
 export class ChatEventsHandler {
@@ -28,6 +37,24 @@ export class ChatEventsHandler {
 
     for (const recipientId of event.recipientIds) {
       this.chatGateway.sendToUser(recipientId, CHAT_EVENTS.MESSAGE_RECEIVED, payload);
+    }
+  }
+
+  /**
+   * Both sides of an unmatch/block purge their local thread, so the event has
+   * to reach the other participant's device too — not only the one that
+   * triggered the REST call (audit H4).
+   */
+  @OnEvent(MATCH_EVENTS.UNMATCH)
+  handleUnmatch(event: MatchUnmatchEvent): void {
+    const payload = {
+      matchId: event.matchId,
+      conversationId: event.conversationId ?? null,
+      removedBy: event.userId,
+    };
+
+    for (const participantId of new Set([event.user1Id, event.user2Id])) {
+      this.chatGateway.sendToUser(participantId, MATCH_EVENTS.MATCH_REMOVED, payload);
     }
   }
 }

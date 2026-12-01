@@ -388,7 +388,9 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
     });
 
     it('rejects a malformed target id instead of hitting the database', async () => {
-      await expect(service.like(ACTOR_ID, 'not-a-uuid')).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.like(ACTOR_ID, 'not-a-uuid')).rejects.toBeInstanceOf(
+        BadRequestException,
+      );
       expect(manager.query).not.toHaveBeenCalled();
     });
   });
@@ -458,7 +460,10 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       const enqueued = outboxService.enqueue.mock.calls.flatMap((c) => c[0]);
       expect(enqueued).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ event: 'match.created', payload: expect.objectContaining({ matchId: 'match-1' }) }),
+          expect.objectContaining({
+            event: 'match.created',
+            payload: expect.objectContaining({ matchId: 'match-1' }),
+          }),
           expect.objectContaining({ event: 'elo.update', payload: { userId: ACTOR_ID } }),
           expect.objectContaining({ event: 'elo.update', payload: { userId: TARGET_ID } }),
           expect.objectContaining({ event: 'deck.refill', payload: { userId: ACTOR_ID } }),
@@ -493,16 +498,22 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       const enqueued = outboxService.enqueue.mock.calls.flatMap((c) => c[0]);
       expect(enqueued).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ event: 'user.liked', payload: { likerId: ACTOR_ID, likedId: TARGET_ID } }),
-          expect.objectContaining({ event: 'notification.send', payload: expect.objectContaining({ userId: TARGET_ID, type: 'new_like' }) }),
-          expect.objectContaining({ event: 'behavior.track', payload: expect.objectContaining({ action: 'like' }) }),
+          expect.objectContaining({
+            event: 'user.liked',
+            payload: { likerId: ACTOR_ID, likedId: TARGET_ID },
+          }),
+          expect.objectContaining({
+            event: 'notification.send',
+            payload: expect.objectContaining({ userId: TARGET_ID, type: 'new_like' }),
+          }),
+          expect.objectContaining({
+            event: 'behavior.track',
+            payload: expect.objectContaining({ action: 'like' }),
+          }),
           expect.objectContaining({ event: 'deck.refill', payload: { userId: ACTOR_ID } }),
         ]),
       );
-      expect(eventEmitter.emit).not.toHaveBeenCalledWith(
-        'match.created',
-        expect.anything(),
-      );
+      expect(eventEmitter.emit).not.toHaveBeenCalledWith('match.created', expect.anything());
     });
 
     it('notifies the target only for a new like', async () => {
@@ -511,7 +522,10 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       const enqueued = outboxService.enqueue.mock.calls.flatMap((c) => c[0]);
       expect(enqueued).toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ event: 'notification.send', payload: expect.objectContaining({ userId: TARGET_ID, type: 'new_like' }) }),
+          expect.objectContaining({
+            event: 'notification.send',
+            payload: expect.objectContaining({ userId: TARGET_ID, type: 'new_like' }),
+          }),
         ]),
       );
 
@@ -521,7 +535,10 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       const enqueuedAgain = outboxService.enqueue.mock.calls.flatMap((c) => c[0]);
       expect(enqueuedAgain).not.toEqual(
         expect.arrayContaining([
-          expect.objectContaining({ event: 'notification.send', payload: expect.objectContaining({ type: 'new_like' }) }),
+          expect.objectContaining({
+            event: 'notification.send',
+            payload: expect.objectContaining({ type: 'new_like' }),
+          }),
         ]),
       );
     });
@@ -561,9 +578,7 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
     });
 
     it('rejects a malformed target id', async () => {
-      await expect(service.superlike(ACTOR_ID, 'nope')).rejects.toBeInstanceOf(
-        BadRequestException,
-      );
+      await expect(service.superlike(ACTOR_ID, 'nope')).rejects.toBeInstanceOf(BadRequestException);
     });
 
     it('reserves the super like quota and inserts the like', async () => {
@@ -775,14 +790,12 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
     it('expands the radius to 1.5× when the first stage is short', async () => {
       // Stage 1 (normal radius): empty → triggers the wider stage.
       // Stage 2 (1.5× radius): returns the candidate.
-      qb.getMany
-        .mockResolvedValueOnce([])
-        .mockResolvedValue([makeUser(TARGET_ID)]);
+      qb.getMany.mockResolvedValueOnce([]).mockResolvedValue([makeUser(TARGET_ID)]);
 
       await service.getFeed(ACTOR_ID);
 
-      const radiusClauses = qb.calls.andWhere.filter(
-        ([sql]: [string]) => sql.includes('ST_DWithin'),
+      const radiusClauses = qb.calls.andWhere.filter(([sql]: [string]) =>
+        sql.includes('ST_DWithin'),
       );
       expect(radiusClauses.length).toBeGreaterThanOrEqual(1);
       // The widened stage uses RADIUS_EXPAND × radiusKm = 1.5 × 25 km = 37 500 m.
@@ -806,10 +819,7 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
 
       const result = await service.getFeed(ACTOR_ID);
 
-      expect(result.candidates.map((c) => c.user.id)).toEqual([
-        'newbie-id-1',
-        'veteran-id-1',
-      ]);
+      expect(result.candidates.map((c) => c.user.id)).toEqual(['newbie-id-1', 'veteran-id-1']);
     });
   });
 
@@ -914,10 +924,7 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
 
       // Without an ORDER BY, LIMIT/OFFSET walked an arbitrary order.
       expect(qb.calls.orderBy.length + qb.calls.addOrderBy.length).toBeGreaterThan(0);
-      const orders = [...qb.calls.orderBy, ...qb.calls.addOrderBy].map(([sql, dir]) => [
-        sql,
-        dir,
-      ]);
+      const orders = [...qb.calls.orderBy, ...qb.calls.addOrderBy].map(([sql, dir]) => [sql, dir]);
       expect(orders.some(([sql, dir]) => sql.includes('dateOfBirth') && dir === 'DESC')).toBe(true);
     });
 
@@ -975,10 +982,7 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       deckCache.getWindow.mockResolvedValue({
         ids: [TARGET_ID],
         payloads: new Map([
-          [
-            TARGET_ID,
-            { compatibility: { overallScore: 0.9, breakdown: {} }, overallScore: 0.95 },
-          ],
+          [TARGET_ID, { compatibility: { overallScore: 0.9, breakdown: {} }, overallScore: 0.95 }],
         ]),
       });
 
@@ -1098,6 +1102,25 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       await service.unmatch(ACTOR_ID, 'match-1');
 
       expect(deckCache.invalidatePair).toHaveBeenCalledWith(ACTOR_ID, TARGET_ID);
+    });
+
+    it('emits match.unmatch so both devices can purge the thread (audit H4)', async () => {
+      repos.Match.findOne.mockResolvedValue({
+        id: 'match-1',
+        user1Id: ACTOR_ID,
+        user2Id: TARGET_ID,
+        conversationId: 'conversation-1',
+      });
+
+      await service.unmatch(ACTOR_ID, 'match-1');
+
+      expect(eventEmitter.emit).toHaveBeenCalledWith('match.unmatch', {
+        matchId: 'match-1',
+        userId: ACTOR_ID,
+        user1Id: ACTOR_ID,
+        user2Id: TARGET_ID,
+        conversationId: 'conversation-1',
+      });
     });
 
     it('drops the deck when a swipe is undone', async () => {
