@@ -94,10 +94,23 @@ android {
             keyPassword 'android'
         }
         release {
-            storeFile file(System.getenv('RELEASE_STORE_FILE') ?: 'release-keystore.jks')
-            storePassword System.getenv('RELEASE_STORE_PASSWORD')
-            keyAlias System.getenv('RELEASE_KEY_ALIAS')
-            keyPassword System.getenv('RELEASE_KEY_PASSWORD')
+            def releaseStoreFile = System.getenv('RELEASE_STORE_FILE') ?: 'release-keystore.jks'
+            def releaseStorePass = System.getenv('RELEASE_STORE_PASSWORD')
+            def releaseKeyAlias = System.getenv('RELEASE_KEY_ALIAS')
+            def releaseKeyPass = System.getenv('RELEASE_KEY_PASSWORD')
+            if (releaseStorePass && releaseKeyAlias && releaseKeyPass) {
+                storeFile file(releaseStoreFile)
+                storePassword releaseStorePass
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPass
+            } else {
+                // Fall back to debug signing for CI when release secrets are
+                // not set (GitHub Actions, local dev).
+                storeFile file('debug.keystore')
+                storePassword 'android'
+                keyAlias 'androiddebugkey'
+                keyPassword 'android'
+            }
         }
     }
     buildTypes {
