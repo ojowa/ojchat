@@ -1,6 +1,7 @@
 import { AppState, AppStateStatus } from 'react-native';
 import NetInfo from '@react-native-community/netinfo';
 import { getDatabase } from '../database/connection';
+import { LocalMessageRepository } from '../database/repositories/localMessageRepository';
 import { Outbox, SyncOperation } from './Outbox';
 import { ConflictResolver, STRATEGY_MATRIX } from './strategies/conflictResolution';
 import { NetworkManager } from './NetworkManager';
@@ -8,6 +9,20 @@ import { apiClient } from '../services/api/apiClient';
 import { ENDPOINTS } from '../constants/endpoints';
 import { FeedCacheRepository } from '../database/repositories/feedCacheRepository';
 import { VectorClock } from './VectorClock';
+import { Message } from '../types/chat';
+
+/**
+ * The sync endpoints answer with either a bare array or an object keyed by
+ * entity (`{ messages: [...] }`, `{ matches: [...] }`); axios may also wrap it
+ * in `{ data }`. Anything else yields [] instead of throwing, so one odd
+ * payload cannot abort the whole pull.
+ */
+function unwrapList(payload: any, key: string): any[] {
+  const body = payload?.data ?? payload;
+  if (Array.isArray(body)) return body;
+  if (body && Array.isArray(body[key])) return body[key];
+  return [];
+}
 
 export interface SyncConfig {
   maxRetries: number;
@@ -232,8 +247,8 @@ export class SyncEngine {
       const matchData = matchesRes.data?.data ?? matchesRes.data;
       const profileData = profileRes.data?.data ?? profileRes.data;
 
-      const messages = Array.isArray(msgData) ? msgData : [];
-      const matches = Array.isArray(matchData) ? matchData : [];
+      const messages = unwrapList(msgData, 'messages');
+      const matches = unwrapList(matchData, 'matches');
       const profile = profileData && typeof profileData === 'object' ? profileData : null;
 
       for (const msg of messages) {
@@ -263,34 +278,27 @@ export class SyncEngine {
   }
 
   private async saveIncomingMessage(msg: any): Promise<void> {
-    const db = await getDatabase();
-    const now = Date.now();
+    // Rows are keyed by id/conversation_id/sender_id (all NOT NULL) and
+    // local_messages has a foreign key to local_conversations. The old
+    // INSERT OR REPLACE omitted other_user_id/created_at, so SQLite rejected
+    // every row, the outer catch swallowed it, and the cursor never advanced
+    // (C2). Route through the repository that inserts the parent row first
+    // and upserts without clobbering sibling columns (unread_count, names).
+    if (!msg?.id || !msg.conversationId || !msg.senderId) return;
 
-    await db.runAsync(
-      `INSERT OR REPLACE INTO local_messages
-       (id, conversation_id, sender_id, content, content_type, media_url, reply_to_id, is_sent, is_read, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
-      [
-        msg.id,
-        msg.conversationId,
-        msg.senderId,
-        msg.content,
-        msg.type || 'text',
-        msg.mediaUrl || null,
-        msg.replyToId || null,
-        msg.isRead ? 1 : 0,
-        new Date(msg.createdAt).getTime(),
-        now,
-      ],
+    await LocalMessageRepository.upsertIncoming(
+      {
+        ...msg,
+        type: msg.type || 'text',
+        // Pull-sync payloads carry replyToId/isRead; the repository reads
+        // replyTo/status.
+        replyTo: msg.replyTo ?? msg.replyToId ?? null,
+        status: msg.status ?? (msg.isRead ? 'read' : 'sent'),
+      } as Message,
+      // Unread counts are reconciled from the server's conversations
+      // endpoint, so a re-pulled historical message must not bump the badge.
+      { incrementUnread: false },
     );
-
-    if (msg.conversationId) {
-      await db.runAsync(
-        `INSERT OR REPLACE INTO local_conversations (id, last_message, last_message_at, updated_at)
-         VALUES (?, ?, ?, ?)`,
-        [msg.conversationId, msg.content, new Date(msg.createdAt).getTime(), now],
-      );
-    }
   }
 
   private async saveIncomingMatch(match: any): Promise<void> {
@@ -298,17 +306,34 @@ export class SyncEngine {
     const now = Date.now();
 
     const otherUser = match.otherUser || {};
+    const conversationId = match.conversationId || match.id;
+    const otherUserId = otherUser.id || match.otherUserId;
+    // other_user_id is TEXT NOT NULL: without it SQLite rejects the row and
+    // the whole pull aborts (C2), so skip rather than crash the sync.
+    if (!conversationId || !otherUserId) return;
+
+    const matchedAt = new Date(match.matchedAt || match.createdAt).getTime();
+    const createdAt = Number.isFinite(matchedAt) ? matchedAt : now;
+
+    // ON CONFLICT DO UPDATE (never INSERT OR REPLACE) so columns written by
+    // the message pull — last_message, unread_count, is_archived — survive.
     await db.runAsync(
-      `INSERT OR REPLACE INTO local_conversations
-       (id, match_id, other_user_id, other_user_name, other_user_photo, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO local_conversations
+         (id, match_id, other_user_id, other_user_name, other_user_photo, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         match_id = excluded.match_id,
+         other_user_id = excluded.other_user_id,
+         other_user_name = COALESCE(excluded.other_user_name, local_conversations.other_user_name),
+         other_user_photo = COALESCE(excluded.other_user_photo, local_conversations.other_user_photo),
+         updated_at = excluded.updated_at`,
       [
-        match.conversationId || match.id,
+        conversationId,
         match.id,
-        otherUser.id || match.otherUserId || null,
+        otherUserId,
         otherUser.fullName || match.otherUserName || null,
         otherUser.avatarUrl || match.otherUserPhoto || null,
-        new Date(match.matchedAt || match.createdAt).getTime(),
+        createdAt,
         now,
       ],
     );
