@@ -15,6 +15,13 @@ import {
 } from '@app/common/entities';
 import { CHAT_MESSAGE_SENT_EVENT, ChatMessageSentEvent } from './chat.events';
 
+/**
+ * Strict uuid shape. Ids the mobile app generated before client-side ids
+ * existed (e.g. `local-…`) do not match, so they are ignored and the server
+ * keeps generating ids exactly as before (audit C3).
+ */
+const CLIENT_MESSAGE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 @Injectable()
 export class ChatService {
   constructor(
@@ -173,7 +180,20 @@ export class ChatService {
   async sendMessage(userId: string, conversationId: string, data: any) {
     const participation = await this.partRepo.findOne({ where: { conversationId, userId } });
     if (!participation) throw new BadRequestException('Not a participant');
+
+    // Idempotency (audit C3): a client that never saw the HTTP response
+    // replays the send keyed on its own uuid. The first attempt already
+    // bumped unread counts and emitted the realtime/notification events, so
+    // a replay returns the stored row without repeating any of that work.
+    const clientId =
+      typeof data.id === 'string' && CLIENT_MESSAGE_ID_RE.test(data.id) ? data.id : undefined;
+    if (clientId) {
+      const existing = await this.msgRepo.findOne({ where: { id: clientId } });
+      if (existing) return existing;
+    }
+
     const message = this.msgRepo.create({
+      id: clientId,
       conversationId,
       senderId: userId,
       content: data.content,
@@ -183,7 +203,21 @@ export class ChatService {
         : undefined,
       duration: data.duration || null,
     });
-    const saved = await this.msgRepo.save(message);
+    let saved: Message;
+    try {
+      saved = await this.msgRepo.save(message);
+    } catch (error: any) {
+      // Two replays raced past the findOne above; the primary key turns the
+      // losing insert into a unique violation and the winner's row is what
+      // the caller wants.
+      const uniqueViolation = error?.code === '23505' || error?.driverError?.code === '23505';
+      const winner =
+        clientId && uniqueViolation
+          ? await this.msgRepo.findOne({ where: { id: clientId } })
+          : null;
+      if (!winner) throw error;
+      return winner;
+    }
     await this.partRepo.update(
       { conversationId, userId: { not: userId } as any },
       { unreadCount: () => '"unreadCount" + 1' },
