@@ -59,6 +59,42 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
   }
 
+  /**
+   * Resolves a call room only when the sending socket's verified identity is
+   * one of the two participants. Rooms are keyed by a client-generated
+   * callId, which is guessable, so knowing the id must never authorize
+   * answering, rejecting, ending or relaying signalling for someone else's
+   * call.
+   */
+  private getRoomAsParticipant(client: Socket, callId: unknown): CallRoom | null {
+    const userId = client.data.userId as string | undefined;
+    if (!userId) return null;
+    if (typeof callId !== 'string' || callId.length === 0) return null;
+    const room = this.callRooms.get(callId);
+    if (!room) return null;
+    return room.callerId === userId || room.calleeId === userId ? room : null;
+  }
+
+  private getRoomAsCallee(client: Socket, callId: unknown): CallRoom | null {
+    const room = this.getRoomAsParticipant(client, callId);
+    return room && room.calleeId === client.data.userId ? room : null;
+  }
+
+  /**
+   * A signalling relay is allowed only when the sender is a participant of
+   * the call and `targetUserId` is the *other* participant — otherwise any
+   * authenticated user could push arbitrary SDP/ICE payloads at any other
+   * user by inventing a callId.
+   */
+  private getRelayRoom(client: Socket, callId: unknown, targetUserId: unknown): CallRoom | null {
+    const room = this.getRoomAsParticipant(client, callId);
+    if (!room) return null;
+    if (typeof targetUserId !== 'string') return null;
+    const senderId = client.data.userId;
+    const otherParticipant = room.callerId === senderId ? room.calleeId : room.callerId;
+    return targetUserId === otherParticipant ? room : null;
+  }
+
   @SubscribeMessage('call.initiated')
   handleCallInitiated(
     @ConnectedSocket() client: Socket,
@@ -87,7 +123,9 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage('call.answered')
   handleCallAnswered(@ConnectedSocket() client: Socket, @MessageBody() data: { callId: string }) {
-    const room = this.callRooms.get(data.callId);
+    // Only the callee may answer, and only for a call they are actually part
+    // of — a guessed callId alone is not authorization.
+    const room = this.getRoomAsCallee(client, data.callId);
     if (room) {
       room.calleeSocketId = client.id;
       client.join(data.callId);
@@ -103,7 +141,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { callId: string; reason?: string },
   ) {
-    const room = this.callRooms.get(data.callId);
+    const room = this.getRoomAsCallee(client, data.callId);
     if (room) {
       if (room.callerSocketId) {
         this.server.to(room.callerSocketId).emit('call.rejected', {
@@ -117,7 +155,9 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
   @SubscribeMessage('call.ended')
   handleCallEnded(@ConnectedSocket() client: Socket, @MessageBody() data: { callId: string }) {
-    const room = this.callRooms.get(data.callId);
+    // Either participant may hang up, but nobody else can end a call by
+    // guessing its id.
+    const room = this.getRoomAsParticipant(client, data.callId);
     if (room) {
       if (room.callerSocketId && room.callerSocketId !== client.id) {
         this.server.to(room.callerSocketId).emit('call.ended', { callId: data.callId });
@@ -134,6 +174,8 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { callId: string; sdp: any; targetUserId: string },
   ) {
+    if (!this.getRelayRoom(client, data.callId, data.targetUserId)) return;
+
     this.sendToUser(data.targetUserId, 'sdp.offer', {
       callId: data.callId,
       sdp: data.sdp,
@@ -146,6 +188,8 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { callId: string; sdp: any; targetUserId: string },
   ) {
+    if (!this.getRelayRoom(client, data.callId, data.targetUserId)) return;
+
     this.sendToUser(data.targetUserId, 'sdp.answer', {
       callId: data.callId,
       sdp: data.sdp,
@@ -158,6 +202,8 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { callId: string; candidate: any; targetUserId: string },
   ) {
+    if (!this.getRelayRoom(client, data.callId, data.targetUserId)) return;
+
     this.sendToUser(data.targetUserId, 'ice.candidate', {
       callId: data.callId,
       candidate: data.candidate,
