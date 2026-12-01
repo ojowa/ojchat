@@ -9,7 +9,7 @@ import {
 } from '@nestjs/websockets';
 import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
-import * as jwt from 'jsonwebtoken';
+import { authenticateSocket } from '../../gateway/socket-auth';
 
 @WebSocketGateway({ cors: { origin: '*' }, namespace: '/chat' })
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
@@ -19,37 +19,22 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private conversationRooms = new Map<string, Set<string>>(); // conversationId -> Set<socketId>
 
   handleConnection(client: Socket) {
-    const token = (client.handshake.auth as any)?.token || client.handshake.query.token;
-    let userId: string | undefined;
-
-    if (token) {
-      const jwtSecret = process.env.JWT_SECRET;
-      if (!jwtSecret) {
-        this.logger.warn('JWT_SECRET not set, rejecting chat connection');
-        client.disconnect();
-        return;
-      }
-      try {
-        const payload: any = jwt.verify(token, jwtSecret);
-        userId = payload.sub;
-      } catch {
-        this.logger.warn('Invalid JWT token, rejecting chat connection');
-        client.disconnect();
-        return;
-      }
-    } else {
-      userId = client.handshake.query.userId as string;
+    // Identity comes from a verified JWT only. The old `handshake.query.userId`
+    // fallback let any anonymous client register as any user — the websocket
+    // equivalent of the x-user-id spoofing hole on the HTTP path.
+    const auth = authenticateSocket(client);
+    if (!auth.ok) {
+      this.logger.warn(`Rejecting chat connection ${client.id}: ${auth.reason}`);
+      client.disconnect();
+      return;
     }
 
-    if (userId) {
-      const sockets = this.userSockets.get(userId) ?? new Set<string>();
-      sockets.add(client.id);
-      this.userSockets.set(userId, sockets);
-      client.data.userId = userId;
-      this.logger.log(`Chat client connected: ${client.id} (user: ${userId})`);
-    } else {
-      this.logger.warn(`Chat client connected without userId: ${client.id}`);
-    }
+    const userId = auth.userId;
+    const sockets = this.userSockets.get(userId) ?? new Set<string>();
+    sockets.add(client.id);
+    this.userSockets.set(userId, sockets);
+    client.data.userId = userId;
+    this.logger.log(`Chat client connected: ${client.id} (user: ${userId})`);
   }
 
   handleDisconnect(client: Socket) {

@@ -9,6 +9,7 @@ import {
 } from '@nestjs/websockets';
 import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
+import { authenticateSocket } from '../../gateway/socket-auth';
 
 interface CallRoom {
   callId: string;
@@ -22,22 +23,38 @@ interface CallRoom {
 export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
   private readonly logger = new Logger(CallsGateway.name);
-  private userSockets = new Map<string, string>();
+  private userSockets = new Map<string, Set<string>>(); // userId -> Set<socketId>
   private callRooms = new Map<string, CallRoom>();
 
   handleConnection(client: Socket) {
-    const userId = client.handshake.query.userId as string;
-    if (userId) {
-      this.userSockets.set(userId, client.id);
-      client.data.userId = userId;
-      this.logger.log(`Client connected: ${client.id} (user: ${userId})`);
+    // Identity comes from a verified JWT only. The previous implementation
+    // trusted `handshake.query.userId` unconditionally, so anyone could
+    // register as any user (and receive their calls) — the same spoofing
+    // class as the HTTP x-user-id hole.
+    const auth = authenticateSocket(client);
+    if (!auth.ok) {
+      this.logger.warn(`Rejecting calls connection ${client.id}: ${auth.reason}`);
+      client.disconnect();
+      return;
     }
+
+    const sockets = this.userSockets.get(auth.userId) ?? new Set<string>();
+    sockets.add(client.id);
+    this.userSockets.set(auth.userId, sockets);
+    client.data.userId = auth.userId;
+    this.logger.log(`Client connected: ${client.id} (user: ${auth.userId})`);
   }
 
   handleDisconnect(client: Socket) {
     const userId = client.data.userId;
     if (userId) {
-      this.userSockets.delete(userId);
+      const sockets = this.userSockets.get(userId);
+      if (sockets) {
+        sockets.delete(client.id);
+        if (sockets.size === 0) {
+          this.userSockets.delete(userId);
+        }
+      }
       this.logger.log(`Client disconnected: ${client.id} (user: ${userId})`);
     }
   }
@@ -45,27 +62,27 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('call.initiated')
   handleCallInitiated(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { callId: string; calleeId: string; callerId: string; callType: string },
+    @MessageBody() data: { callId: string; calleeId: string; callType: string },
   ) {
+    const callerId = client.data.userId as string | undefined;
+    if (!callerId) return;
+
     const room: CallRoom = {
       callId: data.callId,
-      callerId: data.callerId,
+      callerId,
       calleeId: data.calleeId,
       callerSocketId: client.id,
     };
     this.callRooms.set(data.callId, room);
 
-    const calleeSocketId = this.userSockets.get(data.calleeId);
-    if (calleeSocketId) {
-      this.server.to(calleeSocketId).emit('call.ringing', {
-        callId: data.callId,
-        callerId: data.callerId,
-        callType: data.callType,
-      });
-    }
+    this.sendToUser(data.calleeId, 'call.ringing', {
+      callId: data.callId,
+      callerId,
+      callType: data.callType,
+    });
 
     client.join(data.callId);
-    this.logger.log(`Call initiated: ${data.callId} from ${data.callerId} to ${data.calleeId}`);
+    this.logger.log(`Call initiated: ${data.callId} from ${callerId} to ${data.calleeId}`);
   }
 
   @SubscribeMessage('call.answered')
@@ -117,14 +134,11 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { callId: string; sdp: any; targetUserId: string },
   ) {
-    const targetSocketId = this.userSockets.get(data.targetUserId);
-    if (targetSocketId) {
-      this.server.to(targetSocketId).emit('sdp.offer', {
-        callId: data.callId,
-        sdp: data.sdp,
-        fromUserId: client.data.userId,
-      });
-    }
+    this.sendToUser(data.targetUserId, 'sdp.offer', {
+      callId: data.callId,
+      sdp: data.sdp,
+      fromUserId: client.data.userId,
+    });
   }
 
   @SubscribeMessage('sdp.answer')
@@ -132,14 +146,11 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { callId: string; sdp: any; targetUserId: string },
   ) {
-    const targetSocketId = this.userSockets.get(data.targetUserId);
-    if (targetSocketId) {
-      this.server.to(targetSocketId).emit('sdp.answer', {
-        callId: data.callId,
-        sdp: data.sdp,
-        fromUserId: client.data.userId,
-      });
-    }
+    this.sendToUser(data.targetUserId, 'sdp.answer', {
+      callId: data.callId,
+      sdp: data.sdp,
+      fromUserId: client.data.userId,
+    });
   }
 
   @SubscribeMessage('ice.candidate')
@@ -147,19 +158,19 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { callId: string; candidate: any; targetUserId: string },
   ) {
-    const targetSocketId = this.userSockets.get(data.targetUserId);
-    if (targetSocketId) {
-      this.server.to(targetSocketId).emit('ice.candidate', {
-        callId: data.callId,
-        candidate: data.candidate,
-        fromUserId: client.data.userId,
-      });
-    }
+    this.sendToUser(data.targetUserId, 'ice.candidate', {
+      callId: data.callId,
+      candidate: data.candidate,
+      fromUserId: client.data.userId,
+    });
   }
 
   sendToUser(userId: string, event: string, data: any) {
-    const socketId = this.userSockets.get(userId);
-    if (socketId) {
+    if (!this.server) return;
+    const sockets = this.userSockets.get(userId);
+    if (!sockets) return;
+
+    for (const socketId of sockets) {
       this.server.to(socketId).emit(event, data);
     }
   }
