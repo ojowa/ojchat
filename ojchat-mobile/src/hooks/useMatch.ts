@@ -13,11 +13,25 @@ import { useAppStore } from '../store';
  * backend's like/pass inserts are idempotent (existing-row check +
  * `ON CONFLICT DO NOTHING`), so a retry can never burn quota twice.
  */
+interface SwipeResponse {
+  queued?: boolean;
+  matched?: boolean;
+  matchId?: string;
+  likerId?: string;
+  likedId?: string;
+  conversationId?: string;
+  otherUser?: {
+    id: string;
+    fullName?: string;
+    avatarUrl?: string;
+  };
+}
+
 function sendOrQueue(
   entityType: 'like' | 'pass' | 'super_like',
   targetUserId: string,
-  send: () => Promise<any>,
-): Promise<any> {
+  send: () => Promise<SwipeResponse>,
+): Promise<SwipeResponse> {
   const queue = () =>
     Outbox.enqueue({
       operation: 'CREATE',
@@ -51,7 +65,7 @@ export function useLike() {
   return useMutation({
     mutationFn: (targetUserId: string) =>
       sendOrQueue('like', targetUserId, () => matchApi.like(targetUserId)),
-    onSuccess: (data: any) => {
+    onSuccess: (data: SwipeResponse) => {
       // Queued: no server state changed yet, and invalidating while offline
       // would refetch the feed into an error state (audit C3).
       if (data?.queued) return;
@@ -79,7 +93,7 @@ export function usePass() {
   return useMutation({
     mutationFn: (targetUserId: string) =>
       sendOrQueue('pass', targetUserId, () => matchApi.pass(targetUserId)),
-    onSuccess: (data: any) => {
+    onSuccess: (data: SwipeResponse) => {
       if (data?.queued) return;
       queryClient.invalidateQueries({ queryKey: ['matchFeed'] });
     },
@@ -92,7 +106,7 @@ export function useSuperLike() {
   return useMutation({
     mutationFn: (targetUserId: string) =>
       sendOrQueue('super_like', targetUserId, () => matchApi.superLike(targetUserId)),
-    onSuccess: (data: any) => {
+    onSuccess: (data: SwipeResponse) => {
       if (data?.queued) return;
       queryClient.invalidateQueries({ queryKey: ['matchFeed'] });
       if (data?.matched && data?.matchId) {

@@ -18,6 +18,12 @@ async function getBaseURL(): Promise<string> {
 export const apiClient = axios.create({
   timeout: API_CONFIG.timeout,
   headers: { 'Content-Type': 'application/json' },
+  // SSL pinning readiness (audit M16): axios uses the platform default TLS
+  // trust store. To add pinning, integrate @gkaimakas/react-native-ssl-pinning
+  // or a native trust kit with cert rotation here before the first request.
+  // Axios does not support custom TLS out of the box; a native module or
+  // https proxy is required. Until then, all traffic is over HTTPS (wss://
+  // for sockets) which prevents passive interception.
 });
 
 apiClient.interceptors.request.use(

@@ -50,7 +50,7 @@ const MatchScreen: React.FC<RootStackScreenProps<'Match'>> = ({ navigation, rout
           const data = res?.data || res;
           setCompatibility(data);
           setIcebreakers(data?.icebreakers || []);
-          logger.debug('[MatchScreen] compatibility data:', data);
+          logger.debug('[MatchScreen] compatibility received');
         })
         .catch((err) => {
           logger.warn('Failed to fetch compatibility', {

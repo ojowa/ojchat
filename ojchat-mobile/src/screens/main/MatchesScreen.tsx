@@ -112,8 +112,11 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
         ) : (
           <FlashList
             data={matches}
-            keyExtractor={(item: Match, index: number) => item?.id || String(index)}
-            extraData={[matches]}
+            keyExtractor={(item: Match) => {
+              if (!item.id) throw new Error('Match missing id — keyExtractor requires a stable id');
+              return item.id;
+            }}
+            extraData={matches}
             contentContainerStyle={styles.list}
             estimatedItemSize={88}
             renderItem={({ item }) => {
@@ -136,7 +139,11 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
                       {item.otherUser?.avatarUrl ? (
                         <Image source={{ uri: item.otherUser.avatarUrl }} style={styles.avatar} />
                       ) : (
-                        <Avatar uri={item.otherUser?.avatarUrl} size={48} name={item.otherUser?.fullName} />
+                        <Avatar
+                          uri={item.otherUser?.avatarUrl}
+                          size={48}
+                          name={item.otherUser?.fullName}
+                        />
                       )}
                       <View style={styles.matchDetails}>
                         <Text style={styles.matchName} numberOfLines={1}>

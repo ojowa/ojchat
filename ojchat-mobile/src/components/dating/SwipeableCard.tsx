@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react';
 import { View, Text, Image, StyleSheet, useWindowDimensions, TouchableOpacity } from 'react-native';
+import type { ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -34,7 +35,10 @@ interface SwipeableCardProps {
    * swipe request is rejected by the server and the card has to come back.
    */
   resetToken?: number;
-  style?: any;
+  /**
+   * Optional inline style overrides.
+   */
+  style?: ViewStyle;
 }
 
 const calculateAge = (dateOfBirth: string): number => {

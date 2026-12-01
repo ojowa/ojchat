@@ -156,6 +156,27 @@ export const RootNavigator: React.FC = () => {
     return () => manager.setNavigationCallback(null);
   }, [go]);
 
+  // Surface a match celebration from any tab, not just Discover (audit M7).
+  // DiscoverScreen already consumes pendingNewMatch; this effect covers the
+  // case where the match arrives while the user is on another tab.
+  const pendingNewMatch = useAppStore((s) => s.pendingNewMatch);
+  const clearPendingMatch = useAppStore((s) => s.clearPendingMatch);
+  React.useEffect(() => {
+    if (!pendingNewMatch || !navigationRef.isReady()) return;
+    if (!isAuthenticated) return;
+    const target = navigationRef.getCurrentRoute()?.name;
+    if (target === 'Match') return; // already on the match screen
+    navigationRef.navigate('Match', {
+      matchedUser: {
+        userId: pendingNewMatch.otherUser?.id || '',
+        fullName: pendingNewMatch.otherUser?.fullName || 'Someone',
+        avatar: pendingNewMatch.otherUser?.avatarUrl,
+      },
+      conversationId: pendingNewMatch.conversationId,
+    });
+    clearPendingMatch();
+  }, [pendingNewMatch, clearPendingMatch, isAuthenticated]);
+
   // Auth transitions. Skipped on mount: the initial route comes from
   // initialRouteName/linking, and reconcile() runs once hydration settles.
   React.useEffect(() => {
@@ -312,16 +333,8 @@ export const RootNavigator: React.FC = () => {
           options={{ headerShown: true, title: 'Boost' }}
         />
         {/* Matches & Social */}
-        <Stack.Screen
-          name="LikesYou"
-          component={LikesYouScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="MyLikes"
-          component={MyLikesScreen}
-          options={{ headerShown: false }}
-        />
+        <Stack.Screen name="LikesYou" component={LikesYouScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="MyLikes" component={MyLikesScreen} options={{ headerShown: false }} />
         <Stack.Screen
           name="WhoViewed"
           component={WhoViewedScreen}

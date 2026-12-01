@@ -25,7 +25,7 @@ const STATUS_ICONS: Record<string, string> = {
   failed: '⚠️',
 };
 
-export const ChatBubble: React.FC<ChatBubbleProps> = ({
+const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
   message,
   isOwn,
   onReply,
@@ -128,6 +128,18 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
     </TouchableOpacity>
   );
 };
+
+const chatBubbleComparator = (prev: ChatBubbleProps, next: ChatBubbleProps): boolean => {
+  if (prev.message.id !== next.message.id) return false;
+  if (prev.message.status !== next.message.status) return false;
+  if (prev.message.createdAt !== next.message.createdAt) return false;
+  if (prev.message.content !== next.message.content) return false;
+  if (prev.message.mediaUrl !== next.message.mediaUrl) return false;
+  if (prev.isOwn !== next.isOwn) return false;
+  return true;
+};
+
+export const ChatBubble = React.memo(ChatBubbleComponent, chatBubbleComparator);
 
 const styles = StyleSheet.create({
   container: {

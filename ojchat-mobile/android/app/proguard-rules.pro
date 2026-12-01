@@ -8,3 +8,21 @@
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
 # Add any project specific keep options here:
+
+# Keep rules for minified release builds (audit M17).
+# Without these, flipping minifyEnabled on crashes webrtc/notifee/op-sqlite.
+-keep class com.oney.** { *; }
+-keep class app.notifee.** { *; }
+-keep class com.op-engineering.** { *; }
+-keep class com.facebook.react.** { *; }
+-keep class com.swmansion.** { *; }
+-keep class org.webrtc.** { *; }
+-keep class io.flutter.** { *; }
+
+-keepnames class * extends android.app.Application
+-keepnames class * extends android.app.Service
+-keepnames class * extends android.content.BroadcastReceiver
+-keepnames class * extends android.content.ContentProvider
+
+-keep class android.net.http.SSLCertificateSocketFactory
+-keep class android.security.NetworkSecurityPolicy

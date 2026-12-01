@@ -240,7 +240,18 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
           onSwipeRight={onLike}
           onSuperLike={onSuperLike}
           onUndo={() => undoMutation.mutate()}
+          style={styles.frontCard}
         />
+        {profiles[1] && (
+          <SwipeableCard
+            profile={profiles[1].profile}
+            compatibilityScore={profiles[1].overallScore || profiles[1].compatibility?.overallScore}
+            disabled
+            onSwipeLeft={() => undefined}
+            onSwipeRight={() => undefined}
+            style={styles.backCard}
+          />
+        )}
       </View>
     </SafeAreaView>
   );
@@ -249,6 +260,15 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.md },
+  frontCard: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  backCard: {
+    position: 'absolute',
+    top: spacing.xs,
+    left: spacing.xs,
+    right: spacing.xs,
+    bottom: spacing.xs,
+    transform: [{ scale: 0.95 }],
+  },
   planBanner: {
     backgroundColor: colors.white,
     borderRadius: borderRadius.card,

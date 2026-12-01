@@ -303,6 +303,12 @@ export const useAppStore = create<AppState>()(
           // events after logout (audit H2/C4).
           SocketManager.getInstance().disconnect();
 
+          // Stop the NetInfo listener so a new login cycle doesn't stack
+          // triggerSync calls (audit M2). Lazily imported to avoid pulling
+          // @react-native-community/netinfo into the module graph for tests.
+          const { NetworkManager } = await import('../sync/NetworkManager');
+          NetworkManager.teardown();
+
           // Clear React Query cache so the next account never sees stale
           // data from this account (audit C4 #2).
           const queryClient = getQueryClient();
@@ -345,7 +351,8 @@ export const useAppStore = create<AppState>()(
             });
           }
 
-          saveTokens(null, null);
+          // Await token cleanup so the app can't be killed mid-wipe (audit M24).
+          await saveTokens(null, null);
           set({
             user: null,
             token: null,

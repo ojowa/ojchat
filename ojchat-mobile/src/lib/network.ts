@@ -14,12 +14,12 @@ function isAllowedUrl(url: string): boolean {
   return isHttps(url) || __DEV__;
 }
 
-async function isLocalReachable(): Promise<boolean> {
-  if (!LOCAL_API || !isAllowedUrl(LOCAL_API)) return false;
+async function isLocalReachable(url: string): Promise<boolean> {
+  if (!isAllowedUrl(url)) return false;
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 2000);
   try {
-    const res = await fetch(`${LOCAL_API.replace('/v1', '')}/v1/health`, {
+    const res = await fetch(`${url.replace('/v1', '')}/v1/health`, {
       method: 'GET',
       signal: controller.signal,
     });
@@ -34,7 +34,7 @@ async function isLocalReachable(): Promise<boolean> {
 export async function resolveApiUrl(): Promise<string> {
   if (cachedApiUrl) return cachedApiUrl;
 
-  if (LOCAL_API && isAllowedUrl(LOCAL_API) && (await isLocalReachable())) {
+  if (LOCAL_API && (await isLocalReachable(LOCAL_API))) {
     cachedApiUrl = LOCAL_API;
   }
   if (!cachedApiUrl && PUBLIC_API && isHttps(PUBLIC_API)) {
@@ -53,7 +53,8 @@ export async function resolveApiUrl(): Promise<string> {
 export async function resolveWsUrl(): Promise<string> {
   if (cachedWsUrl) return cachedWsUrl;
 
-  if (LOCAL_WS && isAllowedUrl(LOCAL_WS) && (await isLocalReachable())) {
+  // Health-check the WS origin itself (not the API origin — audit M5).
+  if (LOCAL_WS && (await isLocalReachable(LOCAL_WS))) {
     cachedWsUrl = LOCAL_WS;
   }
   if (!cachedWsUrl && PUBLIC_WS && isHttps(PUBLIC_WS)) {

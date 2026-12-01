@@ -54,7 +54,7 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
     avatar: v.user?.photos?.[0]?.url,
     viewedAt: v.viewedAt,
   }));
-  logger.debug('[WhoViewedScreen] viewers:', viewers.length, 'items', viewers);
+  logger.debug('[WhoViewedScreen] viewers:', viewers.length, 'items');
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {
@@ -160,7 +160,10 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
 
       <FlashList
         data={viewers}
-        keyExtractor={(item, index) => item?.id || String(index)}
+        keyExtractor={(item) => {
+          if (!item.id) throw new Error('Viewer missing id — keyExtractor requires a stable id');
+          return item.id;
+        }}
         contentContainerStyle={styles.list}
         estimatedItemSize={88}
         ListEmptyComponent={

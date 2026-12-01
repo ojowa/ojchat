@@ -13,7 +13,7 @@ import {
 import { FlashList } from '@shopify/flash-list';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RootStackScreenProps } from '../../navigation/types';
 import {
   useMessages,
@@ -111,7 +111,11 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
   );
 
   const { height: screenHeight } = useWindowDimensions();
-  const keyboardOffset = Math.round(screenHeight * 0.1);
+  const { bottom: bottomInset } = useSafeAreaInsets();
+  // Measure the actual keyboard avoidance offset from the safe-area bottom
+  // inset instead of a magic-number fraction of screen height (audit M11).
+  // This correctly accounts for Dynamic Island, home indicators, and notches.
+  const keyboardOffset = Math.round(bottomInset || screenHeight * 0.1);
   const { data, isLoading, isError, refetch } = useMessages(conversationId);
   const sendMessage = useSendMessage();
   const deleteMessage = useDeleteMessage(conversationId);

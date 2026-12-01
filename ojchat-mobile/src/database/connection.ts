@@ -334,6 +334,7 @@ async function runMigrations(db: SQLiteDatabase): Promise<void> {
     { version: 3, up: migration003 },
     { version: 4, up: migration004 },
     { version: 5, up: migration005 },
+    { version: 6, up: migration006 },
   ];
 
   for (const migration of migrations) {
@@ -561,5 +562,19 @@ async function migration005(db: SQLiteDatabase) {
       value TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     );
+  `);
+}
+
+async function migration006(db: SQLiteDatabase) {
+  // Consolidate the legacy `messages` table (migration002) into `local_messages`
+  // (migration005) to eliminate the split-brain described in audit M1. Rows are
+  // copied only if they don't already exist in local_messages; the legacy table
+  // is then dropped. Runs inside a transaction so it's atomic.
+  await db.execAsync(`
+    INSERT OR IGNORE INTO local_messages
+      (id, conversation_id, sender_id, content, content_type, is_sent, is_read, created_at, updated_at)
+    SELECT id, conversation_id, sender_id, content, type, 1, 0, created_at, updated_at
+    FROM messages;
+    DROP TABLE IF EXISTS messages;
   `);
 }

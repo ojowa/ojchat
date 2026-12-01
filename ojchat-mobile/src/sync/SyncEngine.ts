@@ -10,7 +10,7 @@ import { ENDPOINTS } from '../constants/endpoints';
 import { FeedCacheRepository } from '../database/repositories/feedCacheRepository';
 import { VectorClock } from './VectorClock';
 import { Message } from '../types/chat';
-import { getQueryClient } from '../store';
+import { getQueryClient, useAppStore } from '../store';
 import { captureException } from '../utils/localCrashReporter';
 
 /**
@@ -383,6 +383,10 @@ export class SyncEngine {
 
       if (allSucceeded && latestSync > lastSync) {
         await this.setLastSyncTimestamp(latestSync);
+        // Increment and persist the vector clock so conflict resolution can
+        // order concurrent profile/preference updates (audit M6).
+        this.localVectorClock?.increment(useAppStore.getState().user?.id ?? 'device');
+        await this.saveVectorClock();
       }
     } catch (error) {
       // Nothing is written on a throw, so the cursor stays where it was and
@@ -531,6 +535,16 @@ export class SyncEngine {
       return new VectorClock(row.value);
     }
     return new VectorClock();
+  }
+
+  private async saveVectorClock(): Promise<void> {
+    if (!this.localVectorClock) return;
+    const db = await getDatabase();
+    await db.runAsync(
+      `INSERT INTO sync_metadata (key, value, updated_at) VALUES ('vector_clock', ?, datetime('now'))
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`,
+      [this.localVectorClock.serialize()],
+    );
   }
 
   async enqueue(operation: SyncOperation): Promise<void> {
