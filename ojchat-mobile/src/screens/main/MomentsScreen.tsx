@@ -379,9 +379,9 @@ const MomentsScreen: React.FC = () => {
     const moments = groupedByUser.get(selectedUserId);
     logger.debug('[MomentsScreen] groupedByUser.get(selectedUserId):', moments);
     if (!moments) return [];
-    const sorted = moments.slice().sort(
-      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
+    const sorted = moments
+      .slice()
+      .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     logger.debug('[MomentsScreen] selectedMoments result:', sorted.length, 'items');
     return sorted;
   }, [groupedByUser, selectedUserId]);
@@ -558,7 +558,7 @@ const MomentsScreen: React.FC = () => {
         keyExtractor={(item, index) => (item && item.id) || String(index)}
         extraData={[selectedMoments, activeTab, selectedUserId]}
         contentContainerStyle={styles.momentsList}
-        estimatedItemSize={320}
+
         refreshControl={
           <RefreshControl
             refreshing={refreshing}

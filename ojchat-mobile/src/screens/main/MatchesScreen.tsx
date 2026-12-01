@@ -118,7 +118,7 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
             }}
             extraData={matches}
             contentContainerStyle={styles.list}
-            estimatedItemSize={88}
+
             renderItem={({ item }) => {
               const otherId = item.otherUser?.id;
               const conversationId = item.conversationId;

@@ -10,7 +10,7 @@ import {
   Image,
   Alert,
 } from 'react-native';
-import { FlashList } from '@shopify/flash-list';
+import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -116,20 +116,13 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
   // inset instead of a magic-number fraction of screen height (audit M11).
   // This correctly accounts for Dynamic Island, home indicators, and notches.
   const keyboardOffset = Math.round(bottomInset || screenHeight * 0.1);
-  const {
-    data,
-    isLoading,
-    isError,
-    refetch,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-  } = useMessages(conversationId);
+  const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
+    useMessages(conversationId);
   const sendMessage = useSendMessage();
   const deleteMessage = useDeleteMessage(conversationId);
   const reactToMessage = useReactToMessage(conversationId);
   const userId = useAppStore((s) => s.user?.id);
-  const flatListRef = useRef<FlashList<FeedItem>>(null);
+  const flatListRef = useRef<FlashListRef<FeedItem>>(null);
   const typingUsers = useTypingIndicator(conversationId);
 
   // Socket-based typing with 3s throttling: one `typing.start` per burst of
@@ -204,7 +197,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     (async () => {
       const currentUserId = useAppStore.getState().user?.id;
       if (!currentUserId) return;
-      for (const message of data?.messages || []) {
+      for (const message of data?.pages.flatMap((page) => page.messages) || []) {
         if (message.senderId === currentUserId) continue;
         if (message.status === 'read') continue;
         try {
@@ -567,7 +560,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
         keyExtractor={keyExtractor}
         renderItem={renderMessage}
         contentContainerStyle={styles.list}
-        estimatedItemSize={80}
+
         inverted
         onStartReached={hasNextPage ? () => void fetchNextPage() : undefined}
         ListFooterComponent={

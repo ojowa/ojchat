@@ -33,7 +33,7 @@ export const InterestSelectorScreen: React.FC<{ navigation: any; route: any }> =
     apiClient
       .get(ENDPOINTS.USERS.INTERESTS)
       .then((res: any) => {
-        const data = res?.interests ? res : res?.data ?? res;
+        const data = res?.interests ? res : (res?.data ?? res);
         const list = Array.isArray(data) ? data : data?.interests || [];
         setAllInterests(list);
         logger.debug('Interests loaded', { count: list.length });
@@ -110,7 +110,7 @@ export const InterestSelectorScreen: React.FC<{ navigation: any; route: any }> =
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tabsList}
-          estimatedItemSize={40}
+
           keyExtractor={(item) => item}
           renderItem={({ item }) => (
             <TouchableOpacity
@@ -131,7 +131,7 @@ export const InterestSelectorScreen: React.FC<{ navigation: any; route: any }> =
         data={rows}
         keyExtractor={(_, index) => String(index)}
         contentContainerStyle={styles.list}
-        estimatedItemSize={48}
+
         showsVerticalScrollIndicator={false}
         renderItem={({ item: row }) => (
           <View style={styles.row}>

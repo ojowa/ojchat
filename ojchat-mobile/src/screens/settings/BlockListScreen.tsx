@@ -24,7 +24,8 @@ export default function BlockListScreen() {
   const queryClient = useQueryClient();
   const { data: blockedUsers = [], isLoading } = useQuery({
     queryKey: ['blockList'],
-    queryFn: () => apiClient.get(ENDPOINTS.USERS.BLOCK_LIST).then((r) => r.data?.blockedUsers || []),
+    queryFn: () =>
+      apiClient.get(ENDPOINTS.USERS.BLOCK_LIST).then((r) => r.data?.blockedUsers || []),
   });
   logger.debug('[BlockListScreen] blockedUsers:', blockedUsers.length, 'items');
 
@@ -65,7 +66,7 @@ export default function BlockListScreen() {
         <FlashList<BlockedUser>
           data={blockedUsers}
           keyExtractor={(item, index) => item?.id || String(index)}
-          estimatedItemSize={72}
+
           renderItem={({ item }) => (
             <View style={styles.userRow}>
               <Avatar uri={undefined} size={44} />

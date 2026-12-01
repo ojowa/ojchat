@@ -87,8 +87,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
       navigation.goBack();
     },
     onError: (error: any) => {
-      const message =
-        error?.response?.data?.message || 'Something went wrong. Please try again.';
+      const message = error?.response?.data?.message || 'Something went wrong. Please try again.';
       Alert.alert('Unable to like', Array.isArray(message) ? message.join('\n') : message);
     },
   });
@@ -100,8 +99,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
       navigation.goBack();
     },
     onError: (error: any) => {
-      const message =
-        error?.response?.data?.message || 'Something went wrong. Please try again.';
+      const message = error?.response?.data?.message || 'Something went wrong. Please try again.';
       Alert.alert('Unable to pass', Array.isArray(message) ? message.join('\n') : message);
     },
   });
@@ -168,8 +166,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
   // screen keeps working against older/flat responses.
   const raw = profile as any;
   const p = (raw?.profile ?? raw ?? {}) as any;
-  const age =
-    p.age ?? raw?.age ?? (p.dateOfBirth ? calculateAge(p.dateOfBirth) : null);
+  const age = p.age ?? raw?.age ?? (p.dateOfBirth ? calculateAge(p.dateOfBirth) : null);
   const photos = raw?.photos || p.photos || [];
   const interests = p.interests || [];
   const displayName = p.firstName || raw?.fullName || 'Profile';
@@ -191,7 +188,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
             <TouchableOpacity
               style={styles.headerIcon}
               onPress={async () => {
-                const convId = conversationId || await ensureConversation(userId);
+                const convId = conversationId || (await ensureConversation(userId));
                 if (convId)
                   navigation.navigate('ActiveVoiceCall', {
                     conversationId: convId,
@@ -206,7 +203,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
             <TouchableOpacity
               style={styles.headerIcon}
               onPress={async () => {
-                const convId = conversationId || await ensureConversation(userId);
+                const convId = conversationId || (await ensureConversation(userId));
                 if (convId)
                   navigation.navigate('ActiveVideoCall', {
                     conversationId: convId,
@@ -241,7 +238,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
               horizontal
               pagingEnabled
               showsHorizontalScrollIndicator={false}
-              estimatedItemSize={PHOTO_HEIGHT}
+
               onScroll={onScroll}
               renderItem={({ item }: { item: any }) => (
                 <View style={[styles.photoSlide, { width: screenWidth, height: PHOTO_HEIGHT }]}>
