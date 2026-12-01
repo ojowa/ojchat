@@ -13,6 +13,7 @@ import { borderRadius } from '../../theme/borderRadius';
 import { shadows } from '../../theme/shadows';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 
+import { logger } from '../../utils/logger';
 interface Prompt {
   id: string;
   question: string;
@@ -42,7 +43,7 @@ export default function ProfilePromptsScreen() {
         apiClient.get(ENDPOINTS.USERS.PROMPTS),
       ]);
       setPrompts(allPromptsRes.data?.prompts ?? allPromptsRes.data ?? []);
-      console.log('[ProfilePromptsScreen] prompts:', prompts.length, 'items');
+      logger.debug('[ProfilePromptsScreen] prompts:', prompts.length, 'items');
       const saved: UserPrompt[] = userPromptsRes.data?.prompts ?? userPromptsRes.data ?? [];
       setSelectedPrompts(saved);
     } catch {

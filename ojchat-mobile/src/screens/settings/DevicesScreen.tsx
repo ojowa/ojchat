@@ -10,6 +10,7 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 
+import { logger } from '../../utils/logger';
 interface Device {
   deviceId: string;
   deviceType: string;
@@ -24,7 +25,7 @@ export default function DevicesScreen() {
     queryKey: ['devices'],
     queryFn: () => apiClient.get(ENDPOINTS.AUTH.DEVICES).then((r) => r.data?.devices || []),
   });
-  console.log('[DevicesScreen] devices:', devices.length, 'items');
+  logger.debug('[DevicesScreen] devices:', devices.length, 'items');
 
   const removeMutation = useMutation({
     mutationFn: (deviceId: string) => apiClient.delete(ENDPOINTS.AUTH.DELETE_DEVICE(deviceId)),

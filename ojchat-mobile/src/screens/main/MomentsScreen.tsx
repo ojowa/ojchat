@@ -31,6 +31,7 @@ import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
 import { Moment, MomentWithUser, MyMoment } from '../../types/moments';
 import { formatRelativeTime } from '../../utils/dateUtils';
 
+import { logger } from '../../utils/logger';
 const STORY_DURATION_MS = 24 * 60 * 60 * 1000;
 
 const useMoments = () =>
@@ -369,19 +370,19 @@ const MomentsScreen: React.FC = () => {
   }, [userList, selectedUserId]);
 
   const selectedMoments = React.useMemo(() => {
-    console.log('[MomentsScreen] computing selectedMoments:', {
+    logger.debug('[MomentsScreen] computing selectedMoments:', {
       selectedUserId,
       hasGroupedByUser: !!groupedByUser,
       groupedByUserKeys: groupedByUser ? Array.from(groupedByUser.keys()) : [],
     });
     if (!selectedUserId) return [];
     const moments = groupedByUser.get(selectedUserId);
-    console.log('[MomentsScreen] groupedByUser.get(selectedUserId):', moments);
+    logger.debug('[MomentsScreen] groupedByUser.get(selectedUserId):', moments);
     if (!moments) return [];
     const sorted = moments.slice().sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
     );
-    console.log('[MomentsScreen] selectedMoments result:', sorted.length, 'items');
+    logger.debug('[MomentsScreen] selectedMoments result:', sorted.length, 'items');
     return sorted;
   }, [groupedByUser, selectedUserId]);
 

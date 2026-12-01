@@ -33,7 +33,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
     setServerError(null);
     try {
       const result = await login(identifier, password);
-      console.log('LOGIN_RESULT:', JSON.stringify(result, null, 2)); // DEBUG
       if (result?.requires2fa) {
         navigation.navigate('TwoFactorVerify');
       } else if (result?.user && result?.tokens) {

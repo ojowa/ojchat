@@ -23,6 +23,7 @@ import { borderRadius } from '../../theme/borderRadius';
 import { Match } from '../../types/match';
 import { matchApi } from '../../services/api/matchApi';
 
+import { logger } from '../../utils/logger';
 export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigation }) => {
   const { data, isLoading, isError, refetch } = useMatches();
   const [refreshing, setRefreshing] = useState(false);
@@ -61,7 +62,7 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
   if (isLoading) return <LoadingSpinner />;
   const matches = data?.matches || [];
 
-  console.log('[MatchesScreen] matches data:', matches?.length, 'items');
+  logger.debug('[MatchesScreen] matches data:', matches?.length, 'items');
   if (isError) {
     return (
       <SafeAreaView style={styles.safeArea}>

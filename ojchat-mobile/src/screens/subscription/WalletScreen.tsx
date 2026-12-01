@@ -11,6 +11,7 @@ import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 
+import { logger } from '../../utils/logger';
 interface Transaction {
   id: string;
   type: string;
@@ -98,7 +99,7 @@ const WalletScreen: React.FC = () => {
   const credits = walletData?.balance ?? 0;
   const hasActiveSubscription = !!walletData?.subscription?.active;
   const transactions = txnResponse?.transactions || [];
-  console.log('[WalletScreen] transactions:', transactions.length, 'items');
+  logger.debug('[WalletScreen] transactions:', transactions.length, 'items');
 
   return (
     <SafeAreaView style={styles.safeArea}>

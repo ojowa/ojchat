@@ -285,7 +285,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
             : 0;
       return bTime - aTime;
     });
-    console.log('[ConversationScreen] feed:', result.length, 'items');
+    logger.debug('[ConversationScreen] feed:', result.length, 'items');
     return result;
   }, [messages, callEvents]);
 

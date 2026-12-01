@@ -25,6 +25,7 @@ import { Photo } from '../../types/match';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { formatRelativeTime } from '../../utils/dateUtils';
 
+import { logger } from '../../utils/logger';
 interface LikeYouItem {
   id: string;
   userId: string;
@@ -120,7 +121,7 @@ const LikesYouScreen: React.FC<RootStackScreenProps<'LikesYou'>> = ({ navigation
   const likes = data?.likes || [];
   const totalCount = data?.total ?? 0;
   const isBlurred = data?.isBlurred ?? false;
-  console.log('[LikesYouScreen] likes:', likes.length, 'items');
+  logger.debug('[LikesYouScreen] likes:', likes.length, 'items');
 
   const getPrimaryPhoto = (photos: Photo[]): string | undefined => {
     const primary = photos?.find((p) => p.isPrimary);

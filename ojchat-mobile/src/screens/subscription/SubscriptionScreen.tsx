@@ -18,6 +18,7 @@ import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 
+import { logger } from '../../utils/logger';
 interface PlanFeature {
   label: string;
 }
@@ -154,7 +155,7 @@ const SubscriptionScreen: React.FC = () => {
     if (!a.isFree && b.isFree) return 1;
     return (a.price || 0) - (b.price || 0);
   });
-  console.log('[SubscriptionScreen] plans:', plans.length, 'items');
+  logger.debug('[SubscriptionScreen] plans:', plans.length, 'items');
 
   const handleSubscribe = () => {
     if (!selectedPlan) {

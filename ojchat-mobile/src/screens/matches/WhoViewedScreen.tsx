@@ -15,6 +15,7 @@ import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ErrorState } from '../../components/common/ErrorState';
 import type { RootStackScreenProps } from '../../navigation/types';
 
+import { logger } from '../../utils/logger';
 interface ProfileViewer {
   id: string;
   userId: string;
@@ -53,7 +54,7 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
     avatar: v.user?.photos?.[0]?.url,
     viewedAt: v.viewedAt,
   }));
-  console.log('[WhoViewedScreen] viewers:', viewers.length, 'items', viewers);
+  logger.debug('[WhoViewedScreen] viewers:', viewers.length, 'items', viewers);
 
   useEffect(() => {
     const sub = AppState.addEventListener('change', (next) => {

@@ -13,6 +13,7 @@ import { borderRadius } from '../../theme/borderRadius';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { formatRelativeTime } from '../../utils/dateUtils';
 
+import { logger } from '../../utils/logger';
 interface LikedUser {
   user: {
     id: string;
@@ -37,7 +38,7 @@ export const MyLikesScreen: React.FC<RootStackScreenProps<'MyLikes'>> = ({ navig
 
   const likes = data?.likes || [];
   const totalCount = data?.meta?.total ?? likes.length;
-  console.log('[MyLikesScreen] likes:', likes.length, 'items');
+  logger.debug('[MyLikesScreen] likes:', likes.length, 'items');
 
   return (
     <SafeAreaView style={styles.safeArea}>

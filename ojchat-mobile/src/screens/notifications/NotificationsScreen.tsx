@@ -17,6 +17,7 @@ import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 
+import { logger } from '../../utils/logger';
 type NotificationType = 'match' | 'message' | 'like' | 'system';
 
 interface Notification {
@@ -60,7 +61,7 @@ const NotificationsScreen: React.FC = ({ navigation }: any) => {
     queryKey: ['notifications'],
     queryFn: () => apiClient.get(ENDPOINTS.NOTIFICATIONS.LIST).then((r) => r.data),
   });
-  console.log('[NotificationsScreen] notifications:', notifications.length, 'items');
+  logger.debug('[NotificationsScreen] notifications:', notifications.length, 'items');
 
   const queryClient = useQueryClient();
   const markAllMutation = useMutation({
