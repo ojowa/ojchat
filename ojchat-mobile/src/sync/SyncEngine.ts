@@ -155,7 +155,6 @@ export class SyncEngine {
 
   private async processOutbox(): Promise<void> {
     const pending = await Outbox.getPending(this.config.batchSize);
-    const now = Date.now();
 
     for (const item of pending) {
       const secondsUntilRetry = await Outbox.getSecondsUntilRetry(item);
@@ -168,29 +167,48 @@ export class SyncEngine {
         await Outbox.markSynced(item.id);
       } catch (error: any) {
         const retryCount = (item.retry_count || 0) + 1;
-        if (retryCount >= this.config.maxRetries) {
+        // `markFailed` reports whether the row has exhausted its retries. Only
+        // then is the failure permanent — `console.error` and the local-message
+        // flag have to agree with that threshold, otherwise the message would
+        // show "Not sent" while the outbox keeps retrying (audit H6).
+        const permanent = await Outbox.markFailed(item.id, retryCount);
+        if (permanent) {
           console.error(
             `Sync item ${item.id} failed permanently after ${retryCount} attempts:`,
             error.message,
           );
+          // A message that will never be retried by the outbox must stop
+          // sitting in `is_sent = 0` forever; the conversation offers a manual
+          // retry instead (audit H6).
+          if (item.entity_type === 'message') {
+            await LocalMessageRepository.markSendFailed(item.entity_id);
+          }
         }
-        await Outbox.markFailed(item.id, retryCount);
       }
     }
   }
 
   private async syncItem(item: any): Promise<void> {
     const { operation, entity_type, entity_id, payload } = item;
-    const data = payload ? JSON.parse(payload) : {};
+    // A row that cannot be replayed must fail loudly. Returning normally would
+    // mark it `synced` and delete it on the next sweep, silently dropping the
+    // user's data (audit H6).
+    if (!payload) {
+      throw new Error(`Outbox item ${item.id} has no payload to replay`);
+    }
+    const data = JSON.parse(payload);
 
     switch (`${operation}:${entity_type}`) {
       case 'CREATE:message': {
         const conversationId = data.conversationId;
-        if (!conversationId) break;
-        const msgResult = await apiClient.post(ENDPOINTS.CHAT.SEND(conversationId), data);
-        if (msgResult.data?.data?.id) {
-          await Outbox.markMessageSynced(entity_id, msgResult.data.data.id);
+        if (!conversationId) {
+          throw new Error('CREATE:message payload is missing conversationId');
         }
+        const msgResult = await apiClient.post(ENDPOINTS.CHAT.SEND(conversationId), data);
+        // axios rejects on non-2xx, so a resolved POST means the server took
+        // the message. Fall back to the local id when the body omits it so the
+        // row never stays stuck in `is_sent = 0` (audit H6).
+        await Outbox.markMessageSynced(entity_id, msgResult.data?.data?.id);
         break;
       }
       case 'UPDATE:profile':
@@ -210,24 +228,25 @@ export class SyncEngine {
         break;
       case 'CREATE:message_reaction': {
         const convId = data.conversationId;
-        if (!convId) break;
+        if (!convId) throw new Error('CREATE:message_reaction payload is missing conversationId');
         await apiClient.post(ENDPOINTS.CHAT.REACT(convId, entity_id), { emoji: data.emoji });
         break;
       }
       case 'DELETE:message': {
         const convId = data.conversationId;
-        if (!convId) break;
+        if (!convId) throw new Error('DELETE:message payload is missing conversationId');
         await apiClient.delete(ENDPOINTS.CHAT.DELETE(convId, entity_id));
         break;
       }
       case 'UPDATE:message_read': {
         const convId = data.conversationId;
-        if (!convId) break;
+        if (!convId) throw new Error('UPDATE:message_read payload is missing conversationId');
         await apiClient.put(ENDPOINTS.CHAT.READ(convId));
         break;
       }
       default:
-        break;
+        // Unknown operation: fail instead of pretending it synced (audit H6).
+        throw new Error(`Unknown sync operation ${operation}:${entity_type}`);
     }
   }
 

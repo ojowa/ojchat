@@ -15,7 +15,8 @@ export interface Message {
   senderId: string;
   content: string;
   type: 'text' | 'image' | 'voice' | 'audio' | 'video' | 'gif' | 'call';
-  status: 'pending' | 'sent' | 'delivered' | 'read';
+  /** `failed` = the send gave up and the row is still local only (audit H6). */
+  status: 'pending' | 'sent' | 'delivered' | 'read' | 'failed';
   mediaUrl?: string;
   duration?: number;
   reactions?: Reaction[];

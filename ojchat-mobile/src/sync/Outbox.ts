@@ -129,41 +129,98 @@ export class Outbox {
     await db.runAsync("UPDATE local_sync_outbox SET status = 'synced' WHERE id = ?", [id]);
   }
 
-  static async markFailed(id: number, retryCount: number): Promise<void> {
+  static async markFailed(id: number, retryCount: number): Promise<boolean> {
     const db = await getDatabase();
     if (retryCount >= MAX_RETRY_COUNT) {
       await db.runAsync(
         "UPDATE local_sync_outbox SET status = 'failed', retry_count = ?, last_retry_at = ? WHERE id = ?",
         [retryCount, Date.now(), id],
       );
-    } else {
-      await db.runAsync(
-        "UPDATE local_sync_outbox SET status = 'pending', retry_count = ?, last_retry_at = ? WHERE id = ?",
-        [retryCount, Date.now(), id],
-      );
+      return true;
     }
+    await db.runAsync(
+      "UPDATE local_sync_outbox SET status = 'pending', retry_count = ?, last_retry_at = ? WHERE id = ?",
+      [retryCount, Date.now(), id],
+    );
+    return false;
   }
 
-  static async markMessageSynced(localId: string, serverId: string): Promise<void> {
+  static async markMessageSynced(localId: string, serverId?: string): Promise<void> {
     const db = await getDatabase();
     await db.runAsync('UPDATE local_messages SET is_sent = 1, sent_at = ? WHERE id = ?', [
       Date.now(),
       localId,
     ]);
-    await db.runAsync(
-      `INSERT OR REPLACE INTO id_mappings (local_id, server_id, entity_type, synced_at)
-       VALUES (?, ?, 'message', datetime('now'))`,
-      [localId, serverId],
-    );
+    // Without a server-issued id there is nothing to map, but the row is on
+    // the server (a resolved POST), so it must still stop looking pending.
+    if (serverId && serverId !== localId) {
+      await db.runAsync(
+        `INSERT OR REPLACE INTO id_mappings (local_id, server_id, entity_type, synced_at)
+         VALUES (?, ?, 'message', datetime('now'))`,
+        [localId, serverId],
+      );
+    }
   }
 
   static async cleanupFailed(): Promise<void> {
     const db = await getDatabase();
     const cutoff = Date.now() - 86400000 * 7;
+    // A failed *message* row stays as long as its local message is still
+    // `is_sent = -1`, so `retryFailed()` can pick it up whenever the user
+    // taps retry — even long after the week-old sweep. Everything else ages
+    // out on the normal schedule (audit H6).
     await db.runAsync(
-      "DELETE FROM local_sync_outbox WHERE status = 'failed' AND last_retry_at < ?",
+      `DELETE FROM local_sync_outbox
+       WHERE status = 'failed' AND last_retry_at < ?
+         AND NOT (
+           entity_type = 'message'
+           AND entity_id IN (SELECT id FROM local_messages WHERE is_sent = -1)
+         )`,
       [cutoff],
     );
+  }
+
+  /**
+   * Requeues permanently failed items for an immediate retry. Pass an entity
+   * id to retry just that row (used by "Tap to retry"), or omit it to sweep
+   * every failed item. Returns how many rows were reset (audit H6).
+   */
+  static async retryFailed(entityId?: string): Promise<number> {
+    const db = await getDatabase();
+    const rows = entityId
+      ? await db.getAllAsync<{ id: number; entity_type: string; entity_id: string }>(
+          "SELECT id, entity_type, entity_id FROM local_sync_outbox WHERE status = 'failed' AND entity_id = ?",
+          [entityId],
+        )
+      : await db.getAllAsync<{ id: number; entity_type: string; entity_id: string }>(
+          "SELECT id, entity_type, entity_id FROM local_sync_outbox WHERE status = 'failed'",
+        );
+    if (rows.length === 0) return 0;
+
+    await db.runAsync(
+      `UPDATE local_sync_outbox
+       SET status = 'pending', retry_count = 0, last_retry_at = NULL
+       WHERE status = 'failed'${entityId ? ' AND entity_id = ?' : ''}`,
+      entityId ? [entityId] : [],
+    );
+
+    const messageIds = rows
+      .filter((row) => row.entity_type === 'message')
+      .map((row) => row.entity_id);
+    if (messageIds.length > 0) {
+      await db.runAsync(
+        `UPDATE local_messages SET is_sent = 0, updated_at = ?
+         WHERE is_sent = -1 AND id IN (${messageIds.map(() => '?').join(', ')})`,
+        [Date.now(), ...messageIds],
+      );
+    }
+
+    if (NetworkManager.isConnected()) {
+      const { SyncEngine } = await import('./SyncEngine');
+      SyncEngine.getInstance().triggerSync();
+    }
+
+    return rows.length;
   }
 
   static getRetryDelay(attempt: number): number {

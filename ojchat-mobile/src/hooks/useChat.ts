@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { SOCKET_EVENTS } from '../constants/socketEvents';
 import { LocalMessageRepository } from '../database/repositories/localMessageRepository';
 import { chatApi, ConversationsResponse } from '../services/api/chatApi';
+import { Message } from '../types/chat';
 import { useAppStore } from '../store';
 import SocketManager from '../socket/SocketManager';
 import { logger } from '../utils/logger';
@@ -52,9 +53,49 @@ export function useSendMessage() {
       content: string;
       type?: string;
       duration?: number;
+      /** Client-generated id so a failed send can be persisted and retried. */
+      localId?: string;
+      /** Required to satisfy local_conversations.other_user_id NOT NULL. */
+      otherUserId?: string;
     }) => chatApi.sendMessage(conversationId, content, type, duration),
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['messages', variables.conversationId] });
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+    },
+    onError: async (error, variables) => {
+      // Previously this mutation had no onError: a REST failure threw, nothing
+      // was written anywhere, and the message vanished without a trace (audit
+      // H6). Persist a failed local row so the conversation can render it and
+      // offer a retry.
+      const { conversationId, content, type, duration, localId, otherUserId } = variables;
+      if (localId && otherUserId) {
+        try {
+          await LocalMessageRepository.upsertFailedOutgoing(
+            {
+              id: localId,
+              conversationId,
+              senderId: useAppStore.getState().user?.id ?? '',
+              content,
+              type: (type as Message['type']) ?? 'text',
+              status: 'failed',
+              duration,
+              createdAt: new Date().toISOString(),
+              updatedAt: new Date().toISOString(),
+            },
+            otherUserId,
+          );
+        } catch (persistError) {
+          logger.warn('Failed to persist an unsent message', {
+            conversationId,
+            message: persistError instanceof Error ? persistError.message : String(persistError),
+          });
+        }
+      }
+      logger.warn('Message send failed', {
+        conversationId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      queryClient.invalidateQueries({ queryKey: ['messages', conversationId] });
       queryClient.invalidateQueries({ queryKey: ['conversations'] });
     },
   });

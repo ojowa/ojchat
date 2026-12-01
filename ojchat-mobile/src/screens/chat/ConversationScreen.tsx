@@ -11,6 +11,7 @@ import {
   Alert,
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
+import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { RootStackScreenProps } from '../../navigation/types';
@@ -23,6 +24,8 @@ import {
   useMarkAsRead,
 } from '../../hooks/useChat';
 import { useEnsureConversation } from '../../hooks/useEnsureConversation';
+import { LocalMessageRepository } from '../../database/repositories/localMessageRepository';
+import { Outbox } from '../../sync/Outbox';
 import { chatApi } from '../../services/api/chatApi';
 import { ChatBubble } from '../../components/chat/ChatBubble';
 import { ChatInput } from '../../components/chat/ChatInput';
@@ -124,6 +127,37 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
   const isFocused = useIsFocused();
   const { mutate: markAsReadMutate } = useMarkAsRead(conversationId ?? '');
   const lastMessageId = data?.messages?.[0]?.id;
+  const queryClient = useQueryClient();
+
+  // Local rows that never reached the server (audit H6). The server list can
+  // never contain them, so they are merged into the feed below.
+  const [localUnsent, setLocalUnsent] = useState<Message[]>([]);
+
+  const refreshLocalUnsent = useCallback(async () => {
+    if (!conversationId) {
+      setLocalUnsent([]);
+      return;
+    }
+    try {
+      setLocalUnsent(await LocalMessageRepository.getUnsent(conversationId));
+    } catch (error) {
+      logger.warn('Failed to load unsent local messages', {
+        conversationId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }, [conversationId]);
+
+  useEffect(() => {
+    refreshLocalUnsent();
+  }, [refreshLocalUnsent]);
+
+  // react-query runs the mutation's onError (which persists the failed row)
+  // before flipping `isError`, so this fires once the row exists (audit H6).
+  useEffect(() => {
+    if (!sendMessage.isError) return;
+    refreshLocalUnsent();
+  }, [sendMessage.isError, refreshLocalUnsent]);
 
   useEffect(() => {
     if (!isFocused || !conversationId) return;
@@ -270,7 +304,13 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
   const messages = data?.messages || [];
 
   const feed = useMemo<FeedItem[]>(() => {
-    const result = [...messages, ...callEvents].sort((a, b) => {
+    // Merge local-only rows into the server list. A local row is dropped once
+    // the server reports that id, so the same message never renders twice
+    // (audit H6).
+    const serverIds = new Set(messages.map((m) => m.id));
+    const localOnly = localUnsent.filter((m) => !serverIds.has(m.id));
+
+    const result = [...messages, ...localOnly, ...callEvents].sort((a, b) => {
       const aTime =
         'createdAt' in a
           ? new Date(a.createdAt).getTime()
@@ -287,14 +327,26 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     });
     logger.debug('[ConversationScreen] feed:', result.length, 'items');
     return result;
-  }, [messages, callEvents]);
+  }, [messages, callEvents, localUnsent]);
+
+  /** Client-side id so a failed send can be written back and retried (audit H6). */
+  const newLocalId = useCallback(
+    () =>
+      `local-${conversationId ?? 'conv'}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    [conversationId],
+  );
 
   const handleSend = useCallback(
     (content: string) => {
       if (!conversationId) return;
-      sendMessage.mutate({ conversationId, content });
+      sendMessage.mutate({
+        conversationId,
+        content,
+        localId: newLocalId(),
+        otherUserId,
+      });
     },
-    [conversationId, sendMessage],
+    [conversationId, sendMessage, otherUserId, newLocalId],
   );
 
   const handleSendVoice = useCallback(
@@ -313,15 +365,20 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
             content: audioUrl,
             type: 'voice',
             duration,
+            localId: newLocalId(),
+            otherUserId,
           });
         }
       } catch (err) {
+        // The mutation's onError already persisted the failed row; the extra
+        // refresh covers the case where mutateAsync rejected before it ran.
+        refreshLocalUnsent();
         logger.error('Failed to send voice message', {
           message: err instanceof Error ? err.message : String(err),
         });
       }
     },
-    [conversationId, sendMessage],
+    [conversationId, sendMessage, otherUserId, newLocalId, refreshLocalUnsent],
   );
 
   const handleSendImage = useCallback(
@@ -335,14 +392,55 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
         });
         const uploaded = uploadRes.data?.data || uploadRes.data;
         const imageUrl = uploaded?.url;
-        if (imageUrl) sendMessage.mutate({ conversationId, content: imageUrl, type: 'image' });
+        if (imageUrl)
+          sendMessage.mutate({
+            conversationId,
+            content: imageUrl,
+            type: 'image',
+            localId: newLocalId(),
+            otherUserId,
+          });
       } catch (err) {
         logger.error('Failed to send image', {
           message: err instanceof Error ? err.message : String(err),
         });
       }
     },
-    [conversationId, sendMessage],
+    [conversationId, sendMessage, otherUserId, newLocalId],
+  );
+
+  /**
+   * Replays a message that never reached the server (audit H6). Preferred path
+   * is the outbox row (it keeps backoff/ordering); a live REST failure has no
+   * outbox row, so that one is replayed directly.
+   */
+  const handleRetry = useCallback(
+    (messageId: string) => {
+      if (!conversationId) return;
+      (async () => {
+        try {
+          const requeued = await Outbox.retryFailed(messageId);
+          if (requeued === 0) {
+            // A live REST failure has no outbox row, so replay it directly.
+            const local = localUnsent.find((m) => m.id === messageId);
+            if (!local) return;
+            await LocalMessageRepository.markSendPending(messageId);
+            await chatApi.sendMessage(conversationId, local.content, local.type, local.duration);
+            await LocalMessageRepository.removeLocal(messageId);
+          }
+        } catch (error) {
+          logger.error('Message retry failed', {
+            messageId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+          await LocalMessageRepository.markSendFailed(messageId).catch(() => undefined);
+        } finally {
+          await refreshLocalUnsent();
+          queryClient.invalidateQueries({ queryKey: ['messages', conversationId] });
+        }
+      })();
+    },
+    [conversationId, localUnsent, refreshLocalUnsent, queryClient],
   );
 
   const handleDelete = useCallback(
@@ -391,10 +489,11 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
           onDelete={handleDelete}
           onReact={handleReact}
           onReply={handleReply}
+          onRetry={handleRetry}
         />
       );
     },
-    [userId, handleDelete, handleReact, handleReply],
+    [userId, handleDelete, handleReact, handleReply, handleRetry],
   );
 
   const renderBody = () => {

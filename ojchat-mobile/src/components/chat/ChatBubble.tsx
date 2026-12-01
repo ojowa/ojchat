@@ -13,6 +13,8 @@ interface ChatBubbleProps {
   onReply?: (message: Message) => void;
   onDelete?: (messageId: string) => void;
   onReact?: (messageId: string, emoji: string) => void;
+  /** Present for own messages that permanently failed to send (audit H6). */
+  onRetry?: (messageId: string) => void;
 }
 
 const STATUS_ICONS: Record<string, string> = {
@@ -20,6 +22,7 @@ const STATUS_ICONS: Record<string, string> = {
   sent: '✓',
   delivered: '✓✓',
   read: '✓✓',
+  failed: '⚠️',
 };
 
 export const ChatBubble: React.FC<ChatBubbleProps> = ({
@@ -28,6 +31,7 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
   onReply,
   onDelete,
   onReact,
+  onRetry,
 }) => {
   const [showActions, setShowActions] = useState(false);
 
@@ -103,10 +107,21 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
               minute: '2-digit',
             })}
           </Text>
-          {isOwn && (
-            <Text style={[styles.status, message.status === 'read' && styles.statusRead]}>
-              {STATUS_ICONS[message.status] || '✓'}
-            </Text>
+          {isOwn && message.status === 'failed' ? (
+            <TouchableOpacity
+              onPress={() => onRetry?.(message.id)}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+              accessibilityRole="button"
+              accessibilityLabel="Message not sent. Tap to retry."
+            >
+              <Text style={styles.statusFailed}>Not sent · Tap to retry</Text>
+            </TouchableOpacity>
+          ) : (
+            isOwn && (
+              <Text style={[styles.status, message.status === 'read' && styles.statusRead]}>
+                {STATUS_ICONS[message.status] || '✓'}
+              </Text>
+            )
           )}
         </View>
       </View>
@@ -156,4 +171,5 @@ const styles = StyleSheet.create({
   },
   status: { ...typography.small, color: colors.gray400 },
   statusRead: { color: colors.primary },
+  statusFailed: { ...typography.small, color: colors.error, fontWeight: '600' },
 });

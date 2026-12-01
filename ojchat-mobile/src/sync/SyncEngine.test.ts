@@ -371,3 +371,179 @@ describe('H5: sync cursor safety', () => {
     expect(messageSql).not.toContain('INSERT OR REPLACE');
   });
 });
+
+describe('H6: outbox failures are surfaced instead of swallowed', () => {
+  let errorSpy: jest.SpyInstance;
+
+  const outboxRow = (overrides: Record<string, any> = {}) => ({
+    id: 42,
+    operation: 'CREATE',
+    entity_type: 'message',
+    entity_id: 'msg-h6',
+    payload: JSON.stringify({ conversationId: 'conv-1', content: 'hi' }),
+    retry_count: 4,
+    // Far enough in the past that the exponential backoff has elapsed.
+    last_retry_at: Date.now() - 60000,
+    created_at: Date.now() - 120000,
+    status: 'pending',
+    ...overrides,
+  });
+
+  const setOutboxRows = (rows: any[]) => {
+    const getAllAsync = jest.fn().mockResolvedValue(rows);
+    jest.mocked(getDatabase).mockResolvedValue({
+      runAsync,
+      getFirstAsync,
+      execAsync: jest.fn().mockResolvedValue(undefined),
+      getAllAsync,
+    } as any);
+    return getAllAsync;
+  };
+
+  beforeEach(() => {
+    errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    jest.mocked(apiClient.post).mockReset();
+  });
+
+  afterEach(() => {
+    errorSpy.mockRestore();
+  });
+
+  test('a message that exhausts its retries is flagged is_sent = -1', async () => {
+    setOutboxRows([outboxRow()]);
+    jest.mocked(apiClient.post).mockRejectedValue(new Error('500'));
+
+    await (engine as any).processOutbox();
+
+    // The row is no longer retryable...
+    const outboxWrite = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes('local_sync_outbox'),
+    );
+    expect(outboxWrite![0]).toContain("status = 'failed'");
+
+    // ...and the local message stops pretending it is still on its way.
+    const messageWrite = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE local_messages'),
+    );
+    expect(messageWrite).toBeDefined();
+    expect(messageWrite![0]).toContain('is_sent = -1');
+    expect(messageWrite![1]).toEqual(expect.arrayContaining(['msg-h6']));
+
+    // It must never be marked synced, or the row would be swept away.
+    expect(runAsync.mock.calls.some(([sql]) => String(sql).includes("status = 'synced'"))).toBe(
+      false,
+    );
+    expect(errorSpy).toHaveBeenCalled();
+  });
+
+  test('a retryable failure leaves the message pending and does not flag it', async () => {
+    setOutboxRows([outboxRow({ retry_count: 0 })]);
+    jest.mocked(apiClient.post).mockRejectedValue(new Error('network'));
+
+    await (engine as any).processOutbox();
+
+    expect(runAsync.mock.calls.some(([sql]) => String(sql).includes('UPDATE local_messages'))).toBe(
+      false,
+    );
+    const outboxWrite = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes('local_sync_outbox'),
+    );
+    expect(outboxWrite![0]).toContain("status = 'pending'");
+    expect(outboxWrite![1]).toEqual(expect.arrayContaining([1]));
+  });
+
+  test('an unknown operation throws instead of being marked synced', async () => {
+    await expect(
+      (engine as any).syncItem({
+        id: 1,
+        operation: 'CREATE',
+        entity_type: 'profile_view',
+        entity_id: 'x',
+        payload: '{}',
+      }),
+    ).rejects.toThrow('Unknown sync operation CREATE:profile_view');
+  });
+
+  test('a message payload without conversationId fails instead of syncing', async () => {
+    await expect(
+      (engine as any).syncItem({
+        id: 2,
+        operation: 'CREATE',
+        entity_type: 'message',
+        entity_id: 'm1',
+        payload: JSON.stringify({ content: 'hi' }),
+      }),
+    ).rejects.toThrow('conversationId');
+    expect(apiClient.post).not.toHaveBeenCalled();
+  });
+
+  test('an item with no payload fails instead of being marked synced', async () => {
+    await expect(
+      (engine as any).syncItem({
+        id: 3,
+        operation: 'UPDATE',
+        entity_type: 'profile',
+        entity_id: 'u1',
+        payload: null,
+      }),
+    ).rejects.toThrow('no payload');
+  });
+
+  test('a 2xx send whose body omits the id still clears the pending flag', async () => {
+    jest.mocked(apiClient.post).mockResolvedValue({ data: {} } as any);
+
+    await (engine as any).syncItem({
+      id: 4,
+      operation: 'CREATE',
+      entity_type: 'message',
+      entity_id: 'msg-99',
+      payload: JSON.stringify({ conversationId: 'conv-1', content: 'hi' }),
+    });
+
+    const sentWrite = runAsync.mock.calls.find(([sql]) => String(sql).includes('is_sent = 1'));
+    expect(sentWrite).toBeDefined();
+    expect(sentWrite![1]).toEqual(expect.arrayContaining(['msg-99']));
+    // No server id, so nothing may be written into id_mappings.
+    expect(runAsync.mock.calls.some(([sql]) => String(sql).includes('id_mappings'))).toBe(false);
+  });
+
+  test('cleanupFailed keeps a failed row whose message is still is_sent = -1', async () => {
+    await Outbox.cleanupFailed();
+
+    const [sql] = runAsync.mock.calls[0];
+    expect(sql).toContain("status = 'failed'");
+    expect(sql).toContain('is_sent = -1');
+    expect(sql).toContain('local_messages');
+  });
+
+  test('retryFailed requeues the row and returns its message to pending', async () => {
+    const getAllAsync = setOutboxRows([{ id: 9, entity_type: 'message', entity_id: 'msg-h6' }]);
+
+    const reset = await Outbox.retryFailed('msg-h6');
+
+    expect(reset).toBe(1);
+    expect(getAllAsync).toHaveBeenCalledWith(expect.stringContaining("status = 'failed'"), [
+      'msg-h6',
+    ]);
+
+    const outboxReset = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes('retry_count = 0'),
+    );
+    expect(outboxReset![0]).toContain("status = 'pending'");
+    expect(outboxReset![1]).toEqual(['msg-h6']);
+
+    const messageReset = runAsync.mock.calls.find(([sql]) =>
+      String(sql).includes('UPDATE local_messages'),
+    );
+    expect(messageReset![0]).toContain('is_sent = 0');
+    expect(messageReset![0]).toContain('is_sent = -1');
+    expect(messageReset![1]).toEqual(expect.arrayContaining(['msg-h6']));
+  });
+
+  test('retryFailed returns 0 when nothing has failed', async () => {
+    setOutboxRows([]);
+
+    await expect(Outbox.retryFailed('msg-none')).resolves.toBe(0);
+    expect(runAsync).not.toHaveBeenCalled();
+  });
+});
