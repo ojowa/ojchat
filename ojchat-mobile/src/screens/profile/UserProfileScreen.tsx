@@ -235,6 +235,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
             <FlashList
               data={photos.slice(0, 6)}
               keyExtractor={(item: any, index) => String(item?.id ?? `photo-${index}`)}
+              estimatedItemSize={PHOTO_HEIGHT}
               horizontal
               pagingEnabled
               showsHorizontalScrollIndicator={false}

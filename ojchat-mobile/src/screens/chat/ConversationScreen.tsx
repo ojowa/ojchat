@@ -10,7 +10,7 @@ import {
   Image,
   Alert,
 } from 'react-native';
-import { FlashList, type FlashListRef } from '@shopify/flash-list';
+import { FlashList } from '@shopify/flash-list';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -122,7 +122,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
   const deleteMessage = useDeleteMessage(conversationId);
   const reactToMessage = useReactToMessage(conversationId);
   const userId = useAppStore((s) => s.user?.id);
-  const flatListRef = useRef<FlashListRef<FeedItem>>(null);
+  const flatListRef = useRef<FlashList<FeedItem>>(null);
   const typingUsers = useTypingIndicator(conversationId);
 
   // Socket-based typing with 3s throttling: one `typing.start` per burst of
@@ -558,11 +558,12 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
         ref={flatListRef}
         data={feed}
         keyExtractor={keyExtractor}
+        estimatedItemSize={80}
         renderItem={renderMessage}
         contentContainerStyle={styles.list}
 
         inverted
-        onStartReached={hasNextPage ? () => void fetchNextPage() : undefined}
+        onEndReached={hasNextPage ? () => void fetchNextPage() : undefined}
         ListFooterComponent={
           <>
             {typingUsers.length > 0 ? (

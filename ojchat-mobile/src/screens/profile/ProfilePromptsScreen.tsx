@@ -158,6 +158,7 @@ export default function ProfilePromptsScreen() {
         <FlashList
           data={prompts}
           keyExtractor={(item, index) => item?.id || String(index)}
+          estimatedItemSize={120}
           extraData={[prompts]}
           renderItem={renderPrompt}
           contentContainerStyle={styles.list}

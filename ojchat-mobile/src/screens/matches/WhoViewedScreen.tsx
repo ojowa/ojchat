@@ -164,6 +164,7 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
           if (!item.id) throw new Error('Viewer missing id — keyExtractor requires a stable id');
           return item.id;
         }}
+        estimatedItemSize={88}
         contentContainerStyle={styles.list}
 
         ListEmptyComponent={

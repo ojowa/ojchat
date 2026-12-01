@@ -219,6 +219,7 @@ const NotificationsScreen: React.FC = ({ navigation }: any) => {
         <FlashList
           data={notifications}
           keyExtractor={(item, index) => item?.id || String(index)}
+          estimatedItemSize={80}
           extraData={[notifications]}
           renderItem={renderNotification}
           ListHeaderComponent={renderHeader}

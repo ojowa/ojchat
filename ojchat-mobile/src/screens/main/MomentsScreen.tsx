@@ -556,6 +556,7 @@ const MomentsScreen: React.FC = () => {
       <FlashList
         data={Array.isArray(selectedMoments) ? selectedMoments : []}
         keyExtractor={(item, index) => (item && item.id) || String(index)}
+        estimatedItemSize={320}
         extraData={[selectedMoments, activeTab, selectedUserId]}
         contentContainerStyle={styles.momentsList}
 

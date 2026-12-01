@@ -116,6 +116,7 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
               if (!item.id) throw new Error('Match missing id — keyExtractor requires a stable id');
               return item.id;
             }}
+            estimatedItemSize={88}
             extraData={matches}
             contentContainerStyle={styles.list}
 

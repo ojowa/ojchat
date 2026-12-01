@@ -62,6 +62,7 @@ export const MyLikesScreen: React.FC<RootStackScreenProps<'MyLikes'>> = ({ navig
         keyExtractor={(item: any, index: number) =>
           item?.user?.id || item?.likedUserId || String(index)
         }
+        estimatedItemSize={88}
         extraData={likes}
         contentContainerStyle={styles.list}
 

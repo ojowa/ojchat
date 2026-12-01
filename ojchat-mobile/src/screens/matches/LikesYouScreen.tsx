@@ -322,6 +322,7 @@ const LikesYouScreen: React.FC<RootStackScreenProps<'LikesYou'>> = ({ navigation
         <FlashList
           data={likes}
           keyExtractor={(item, index) => item?.id || String(index)}
+          estimatedItemSize={260}
           numColumns={2}
           extraData={[likes]}
           ListHeaderComponent={renderHeader}

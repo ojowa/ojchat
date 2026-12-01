@@ -112,6 +112,7 @@ export const InterestSelectorScreen: React.FC<{ navigation: any; route: any }> =
           contentContainerStyle={styles.tabsList}
 
           keyExtractor={(item) => item}
+          estimatedItemSize={40}
           renderItem={({ item }) => (
             <TouchableOpacity
               style={[styles.tab, activeCategory === item && styles.tabActive]}
@@ -130,6 +131,7 @@ export const InterestSelectorScreen: React.FC<{ navigation: any; route: any }> =
       <FlashList
         data={rows}
         keyExtractor={(_, index) => String(index)}
+        estimatedItemSize={48}
         contentContainerStyle={styles.list}
 
         showsVerticalScrollIndicator={false}
