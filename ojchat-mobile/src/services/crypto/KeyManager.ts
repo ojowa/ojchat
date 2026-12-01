@@ -41,6 +41,16 @@ async function getDbEncryptionKey(): Promise<string> {
   return key;
 }
 
+/**
+ * Key for the SQLCipher-encrypted `ojchat.db` (audit H7). It reuses the
+ * per-install database key that already guards `local_encryption_keys`, so the
+ * database file and the key rows inside it are protected by one secret that is
+ * generated once and kept in the Keychain / Keystore by `secureStorage`.
+ */
+export async function getDbKeyForSqlite(): Promise<string> {
+  return getDbEncryptionKey();
+}
+
 async function encryptForDb(plaintext: string): Promise<string> {
   const key = await getDbEncryptionKey();
   const aesKey = await AESEncryptionKey.import(key, 'hex');

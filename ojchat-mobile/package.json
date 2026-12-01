@@ -2,6 +2,9 @@
   "name": "ojchat-mobile",
   "version": "1.0.0",
   "main": "index.ts",
+  "op-sqlite": {
+    "sqlcipher": true
+  },
   "dependencies": {
     "@notifee/react-native": "^9.1.8",
     "@op-engineering/op-sqlite": "^11.2.11",

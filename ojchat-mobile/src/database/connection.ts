@@ -1,5 +1,12 @@
 import { Platform } from 'react-native';
-import { open, type DB } from '@op-engineering/op-sqlite';
+import RNFS from 'react-native-fs';
+import {
+  open,
+  isSQLCipher,
+  IOS_LIBRARY_PATH,
+  ANDROID_DATABASE_PATH,
+  type DB,
+} from '@op-engineering/op-sqlite';
 
 /** Values that can be bound to a SQL parameter (matches op-sqlite's Scalar). */
 type SQLiteScalar = string | number | boolean | null | ArrayBuffer | ArrayBufferView;
@@ -65,7 +72,10 @@ class OpSQLiteAdapter implements SQLiteDatabase {
     return { lastInsertRowId: result.insertId ?? 0, changes: result.rowsAffected };
   }
 
-  async getAllAsync<T = Record<string, unknown>>(sql: string, params: unknown[] = []): Promise<T[]> {
+  async getAllAsync<T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = [],
+  ): Promise<T[]> {
     const result = await this.handle.execute(sql, normalizeParams(params));
     return result.rows as T[];
   }
@@ -81,17 +91,200 @@ class OpSQLiteAdapter implements SQLiteDatabase {
 
 let db: SQLiteDatabase | null = null;
 
+const DB_NAME = 'ojchat.db';
+/**
+ * SQLCipher refuses to encrypt a plaintext file with `PRAGMA rekey` ("Use
+ * sqlcipher_export() and ATTACH to convert encrypted/plaintext databases"), so
+ * a database written before SQLCipher was enabled is exported into an
+ * encrypted sibling first and swapped in only after it has been read back with
+ * the key (audit H7).
+ */
+const ENCRYPTED_SUFFIX = '.enc';
+const BACKUP_SUFFIX = '.bak';
+
 export async function getDatabase(): Promise<SQLiteDatabase> {
   if (Platform.OS === 'web') {
     throw new Error('SQLite is not supported on web. Use API instead.');
   }
   if (db) return db;
-  const handle = open({ name: 'ojchat.db' });
+
+  await excludeDatabaseFromIosBackup();
+
+  const handle = await openDatabaseHandle();
   db = new OpSQLiteAdapter(handle);
   await db.execAsync('PRAGMA journal_mode=WAL;');
   await db.execAsync('PRAGMA foreign_keys=ON;');
   await runMigrations(db);
   return db;
+}
+
+async function openDatabaseHandle(): Promise<DB> {
+  // SQLCipher is compiled in only when `"op-sqlite": { "sqlcipher": true }`
+  // is set in package.json *and* the native project has been rebuilt. Without
+  // the flag the binary carries no codec at all, so a key would be silently
+  // ignored — open plain and leave the file exactly as it is today.
+  if (!isSQLCipher()) {
+    return open({ name: DB_NAME });
+  }
+
+  let key: string;
+  try {
+    // Imported lazily: KeyManager imports getDatabase, so a static import here
+    // would close that cycle before either module had finished evaluating.
+    const { getDbKeyForSqlite } = await import('../services/crypto/KeyManager');
+    key = await getDbKeyForSqlite();
+  } catch (error) {
+    console.error('[ojchat] Could not read the database key; opening ojchat.db without one', error);
+    return open({ name: DB_NAME });
+  }
+
+  try {
+    await migratePlaintextDatabase(key);
+  } catch (error) {
+    // migratePlaintextDatabase restores the original file before throwing, so
+    // the data is still there and still readable without a key.
+    console.error(
+      '[ojchat] Plaintext-to-SQLCipher migration failed; ojchat.db stays unencrypted',
+      error,
+    );
+    await restoreDatabaseBackup();
+    return open({ name: DB_NAME });
+  }
+
+  return open({ name: DB_NAME, encryptionKey: key });
+}
+
+/**
+ * Converts a database created before SQLCipher was enabled. Returns straight
+ * away when the file is already encrypted (the normal case after the first
+ * launch).
+ *
+ * Every failure path puts the original file back where it was before
+ * propagating, so the worst outcome is "still plaintext", never "database
+ * lost" (audit H7).
+ */
+async function migratePlaintextDatabase(key: string): Promise<void> {
+  const probe = open({ name: DB_NAME });
+  let probeOpen = true;
+  const closeProbe = () => {
+    if (!probeOpen) return;
+    probeOpen = false;
+    probe.close();
+  };
+
+  try {
+    // With no key SQLCipher attaches no codec, so an encrypted file reads as
+    // garbage and throws SQLITE_NOTADB here. A clean read means plaintext.
+    await probe.execute('SELECT count(*) AS n FROM sqlite_master');
+  } catch {
+    closeProbe();
+    return;
+  }
+
+  const dbPath = resolveDbPath(probe);
+  if (!dbPath) {
+    closeProbe();
+    console.warn('[ojchat] Could not resolve the database path; skipping the encryption migration');
+    return;
+  }
+
+  try {
+    // Fold the WAL into the main file so exactly one file has to be swapped.
+    await probe.execute('PRAGMA journal_mode = DELETE;');
+    const encryptedPath = `${dbPath}${ENCRYPTED_SUFFIX}`;
+    if (await RNFS.exists(encryptedPath)) await RNFS.unlink(encryptedPath);
+    await probe.execute(`ATTACH DATABASE '${DB_NAME}${ENCRYPTED_SUFFIX}' AS enc KEY '${key}';`);
+    await probe.execute(`SELECT sqlcipher_export('enc');`);
+    await probe.execute('DETACH DATABASE enc;');
+  } finally {
+    closeProbe();
+  }
+
+  await swapInEncryptedCopy(dbPath, key);
+  console.warn('[ojchat] Migrated ojchat.db to SQLCipher encryption');
+}
+
+/** Full path of the open handle, with a constant-based fallback. */
+function resolveDbPath(handle: DB): string {
+  const fromHandle = (handle as any).getDbPath?.();
+  return fromHandle || fallbackDbPath();
+}
+
+/**
+ * Replaces the plaintext file with the encrypted copy, keeping the original as
+ * `.bak` until the new file has been opened with the key and read back. If
+ * anything goes wrong the original is renamed straight back.
+ */
+async function swapInEncryptedCopy(dbPath: string, key: string): Promise<void> {
+  const encryptedPath = `${dbPath}${ENCRYPTED_SUFFIX}`;
+  const backupPath = `${dbPath}${BACKUP_SUFFIX}`;
+
+  if (await RNFS.exists(backupPath)) await RNFS.unlink(backupPath);
+  await RNFS.moveFile(dbPath, backupPath);
+  try {
+    await RNFS.moveFile(encryptedPath, dbPath);
+    const check = open({ name: DB_NAME, encryptionKey: key });
+    try {
+      await check.execute('SELECT count(*) AS n FROM sqlite_master');
+    } finally {
+      check.close();
+    }
+  } catch (error) {
+    // Roll back to the plaintext original so the app keeps starting.
+    if (await RNFS.exists(dbPath)) await RNFS.unlink(dbPath);
+    if (await RNFS.exists(backupPath)) await RNFS.moveFile(backupPath, dbPath);
+    throw error;
+  }
+  // Cleanup only — the migration has already succeeded, so a failure here must
+  // not undo it or push the caller into a keyless open of an encrypted file.
+  try {
+    if (await RNFS.exists(backupPath)) await RNFS.unlink(backupPath);
+  } catch (error) {
+    console.warn('[ojchat] Could not remove the pre-encryption database backup', error);
+  }
+}
+
+/** Path of `ojchat.db` when no handle is available to ask. */
+function fallbackDbPath(): string {
+  const base = Platform.OS === 'ios' ? IOS_LIBRARY_PATH : ANDROID_DATABASE_PATH;
+  return base ? `${base}/${DB_NAME}` : '';
+}
+
+/**
+ * Last-resort recovery after a failed swap: if nothing is sitting at
+ * `ojchat.db` any more, put the `.bak` copy back rather than let the next open
+ * silently create an empty database.
+ */
+async function restoreDatabaseBackup(): Promise<void> {
+  try {
+    const dbPath = fallbackDbPath();
+    if (!dbPath || (await RNFS.exists(dbPath))) return;
+    const backupPath = `${dbPath}${BACKUP_SUFFIX}`;
+    if (await RNFS.exists(backupPath)) await RNFS.moveFile(backupPath, dbPath);
+  } catch (error) {
+    console.error('[ojchat] Could not restore the database backup', error);
+  }
+}
+
+/**
+ * iOS ships the whole app container in iCloud / iTunes backups and op-sqlite
+ * puts `ojchat.db` at the root of `Library/`, which is included by default.
+ * Android already sets `android:allowBackup="false"`, so this is iOS-only.
+ *
+ * react-native-fs exposes `NSURLIsExcludedFromBackupKey` only through `mkdir`,
+ * which takes a *directory* and is a no-op on one that already exists — so
+ * `Library/` gets the attribute instead of moving the database (a move would
+ * risk the data without making it any more private). Consequence: everything
+ * else under `Library/`, Preferences included, also drops out of backups; the
+ * secrets that matter live in the Keychain, which iOS still backs up.
+ */
+async function excludeDatabaseFromIosBackup(): Promise<void> {
+  if (Platform.OS !== 'ios' || !IOS_LIBRARY_PATH) return;
+  try {
+    await RNFS.mkdir(IOS_LIBRARY_PATH, { NSURLIsExcludedFromBackupKey: true });
+  } catch (error) {
+    console.warn('[ojchat] Could not exclude the database from iOS backups', error);
+  }
 }
 
 async function runMigrations(db: SQLiteDatabase): Promise<void> {
