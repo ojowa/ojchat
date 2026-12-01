@@ -48,7 +48,7 @@ jobs:
         run: npm ci --legacy-peer-deps
         working-directory: ojchat-mobile
 
-      - name: Debug: print Gradle wrapper version
+      - name: Debug print Gradle wrapper version
         run: cat android/gradle/wrapper/gradle-wrapper.properties
         working-directory: ojchat-mobile
 
