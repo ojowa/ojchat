@@ -52,9 +52,16 @@ jobs:
         run: cat android/gradle/wrapper/gradle-wrapper.properties
         working-directory: ojchat-mobile
 
+      - name: Decode release keystore from Base64 secret
+        run: |
+          echo "${{ secrets.RELEASE_STORE_FILE_BASE64 }}" | base64 -d > release-keystore.jks
+          echo "STORE_FILE=$(pwd)/release-keystore.jks" >> $GITHUB_ENV
+        env:
+          RELEASE_STORE_FILE_BASE64: ${{ secrets.RELEASE_STORE_FILE_BASE64 }}
+
       - name: Build release APK
         env:
-          RELEASE_STORE_FILE: ${{ secrets.RELEASE_STORE_FILE }}
+          RELEASE_STORE_FILE: ${{ env.STORE_FILE }}
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
