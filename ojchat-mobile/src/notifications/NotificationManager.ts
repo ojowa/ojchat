@@ -10,6 +10,7 @@ import { ENDPOINTS } from '../constants/endpoints';
 import { useAppStore } from '../store';
 import { secureStorage } from '../services/storage/secureStorage';
 import { randomUUID } from '../services/crypto/aesCrypto';
+import { getPushToken } from './pushTokenProvider';
 
 type NotificationData = Record<string, string | object | number>;
 type NotificationNavigationCallback = (screen: string, params?: Record<string, any>) => void;
@@ -24,9 +25,9 @@ let backgroundListenerRegistered = false;
  * Replaces expo-notifications / expo-device / expo-constants with
  * @notifee/react-native.
  *
- * NOTE: remote push still needs an FCM (Android) / APNs (iOS) provider wired
- * up on the native side plus a server-side sender. Until that exists,
- * `registerForPushNotificationsAsync` returns null and only local
+ * NOTE: remote push needs native FCM/APNs credentials plus a server-side
+ * sender — see pushTokenProvider.ts for the activation checklist. Until
+ * then `registerForPushNotificationsAsync` returns null and only local
  * notifications are delivered.
  */
 export class NotificationManager {
@@ -34,6 +35,7 @@ export class NotificationManager {
   private pushToken: string | null = null;
   private unsubscribeForeground: (() => void) | null = null;
   private navigationCallback: NotificationNavigationCallback | null = null;
+  private pendingNavigationData: NotificationData | null = null;
   private deviceId: string | null = null;
 
   static getInstance(): NotificationManager {
@@ -41,24 +43,30 @@ export class NotificationManager {
     return NotificationManager.instance;
   }
 
-  setNavigationCallback(callback: NotificationNavigationCallback): void {
+  /**
+   * Registered by the RootNavigator once navigation exists. A tap that
+   * arrives before registration — notably the cold-start
+   * getInitialNotification() consumed inside initialize() — is buffered and
+   * replayed here instead of being dropped (audit C5 #4).
+   */
+  setNavigationCallback(callback: NotificationNavigationCallback | null): void {
     this.navigationCallback = callback;
+    if (!callback || !this.pendingNavigationData) return;
+    const data = this.pendingNavigationData;
+    this.pendingNavigationData = null;
+    this.dispatchNavigation(data);
   }
 
   async initialize(): Promise<void> {
     try {
-      const settings = await notifee.requestPermission();
-      const authorized =
-        settings.authorizationStatus === AuthorizationStatus.AUTHORIZED ||
-        settings.authorizationStatus === AuthorizationStatus.PROVISIONAL;
-      if (!authorized) return;
-
       if (Platform.OS === 'android') await this.setupAndroidChannels();
 
       this.registerBackgroundListener();
       this.registerForegroundListener();
 
-      // Cold start: the app was launched by tapping a notification.
+      // Cold start: the app was launched by tapping a notification. The
+      // navigation callback may not exist yet, so this tap is buffered
+      // until the RootNavigator registers one.
       const initial = await notifee.getInitialNotification();
       if (initial?.notification?.data) {
         this.handleNotificationResponse(initial.notification.data);
@@ -99,13 +107,21 @@ export class NotificationManager {
   }
 
   /**
-   * TODO: wire up FCM (Android) / APNs (iOS).
-   * A bare React Native app has no equivalent of `getExpoPushTokenAsync()` —
-   * the token comes from @react-native-firebase/messaging (or a native FCM
-   * integration), so this returns null until that is configured.
+   * Requests notification permission and returns the device push token.
+   *
+   * The token itself comes from pushTokenProvider.getPushToken(), the one
+   * place that needs native FCM/APNs credentials (audit C5). It returns
+   * null until those exist; a real token is registered with the backend by
+   * the caller.
    */
   private async registerForPushNotificationsAsync(): Promise<string | null> {
-    return null;
+    const settings = await notifee.requestPermission();
+    const authorized =
+      settings.authorizationStatus === AuthorizationStatus.AUTHORIZED ||
+      settings.authorizationStatus === AuthorizationStatus.PROVISIONAL;
+    if (!authorized) return null;
+
+    return getPushToken();
   }
 
   private async registerTokenWithBackend(token: string): Promise<void> {
@@ -162,34 +178,64 @@ export class NotificationManager {
   }
 
   private handleNotificationReceived = (data: NotificationData): void => {
-    if (data.type === 'message' && data.conversationId) {
+    // The backend's type is 'new_message'; 'message' is the local union's
+    // spelling. Accept both (audit C5 #3).
+    const type = String(data.type ?? '');
+    if ((type === 'message' || type === 'new_message') && data.conversationId) {
       useAppStore.getState().incrementUnread(String(data.conversationId));
     }
   };
 
   private handleNotificationResponse = (data: NotificationData): void => {
-    if (!this.navigationCallback || !data) return;
+    if (!data) return;
+    if (!this.navigationCallback) {
+      // Navigation is not up yet (cold start) — remember the tap.
+      this.pendingNavigationData = data;
+      return;
+    }
+    this.dispatchNavigation(data);
+  };
 
-    switch (data.type) {
+  /**
+   * Routes a tapped notification to a real screen name (the historical
+   * 'Chat'/'Likes' names do not exist — audit C5 #3). The backend pushes
+   * the long type names ('new_message', 'new_match', 'new_like',
+   * 'incoming_call'); the short ones are the local union's spellings, so
+   * both are accepted.
+   */
+  private dispatchNavigation = (data: NotificationData): void => {
+    const callback = this.navigationCallback;
+    if (!callback) return;
+
+    switch (String(data.type ?? '')) {
       case 'message':
-        this.navigationCallback('Chat', { conversationId: data.conversationId });
+      case 'new_message':
+        callback('Conversation', {
+          conversationId: data.conversationId,
+          // The sender is the other participant of the thread.
+          otherUserId: data.senderId,
+        });
         break;
       case 'match':
-        this.navigationCallback('Matches');
+      case 'new_match':
+        callback('Matches');
         break;
       case 'call':
-        this.navigationCallback('IncomingCall', {
+      case 'incoming_call':
+        callback('IncomingCall', {
+          callId: data.callId,
           callerId: data.callerId,
           callerName: data.callerName,
-          callType: data.callType || 'voice',
+          callType: data.callType === 'video' ? 'video' : 'voice',
         });
         break;
       case 'like':
-        this.navigationCallback('Likes');
+      case 'new_like':
+      case 'super_like':
+        callback('LikesYou');
         break;
       default:
-        this.navigationCallback('Main');
-        break;
+        callback('Main');
     }
   };
 

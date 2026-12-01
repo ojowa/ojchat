@@ -7,7 +7,8 @@ export type RootStackParamList = {
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
   Conversation: {
     conversationId?: string;
-    otherUserId: string;
+    /** Absent for deep links that only know the conversation id. */
+    otherUserId?: string;
     otherName?: string;
     otherAvatar?: string;
     initialMessage?: string;

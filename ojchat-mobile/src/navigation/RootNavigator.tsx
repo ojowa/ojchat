@@ -3,8 +3,10 @@ import { NavigationContainer, createNavigationContainerRef } from '@react-naviga
 
 export const navigationRef = createNavigationContainerRef();
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { NotificationManager } from '../notifications/NotificationManager';
 import { useAppStore } from '../store';
 import type { RootStackParamList } from './types';
+import { linking, resolveRoute } from './deepLinking';
 import { AuthNavigator } from './AuthNavigator';
 import { MainTabNavigator } from './MainTabNavigator';
 import { ConversationScreen } from '../screens/chat/ConversationScreen';
@@ -54,6 +56,8 @@ function IncomingCallsListener() {
   return null;
 }
 
+type PendingRoute = { screen: string; params?: Record<string, any> } | null;
+
 export const RootNavigator: React.FC = () => {
   const [mounted, setMounted] = React.useState(false);
   React.useEffect(() => {
@@ -62,17 +66,120 @@ export const RootNavigator: React.FC = () => {
 
   const isAuthenticated = useAppStore((s) => s.isAuthenticated);
 
+  // Notification taps and deep links can arrive before navigation exists,
+  // before persistence has hydrated (isAuthenticated is still false for a
+  // logged-in user), or while the auth flow still owns the screen. Every
+  // entry point funnels through reconcile(), which decides where the app
+  // should be and replays the buffered target (audit C5).
+  const isAuthenticatedRef = React.useRef(isAuthenticated);
+  isAuthenticatedRef.current = isAuthenticated;
+  const pendingRouteRef = React.useRef<PendingRoute>(null);
+  const wasAuthenticatedRef = React.useRef(isAuthenticated);
+
+  const navigateTo = React.useCallback((screen: string, params?: Record<string, any>) => {
+    const target = resolveRoute(screen, params);
+    // Dynamic route name: the ref's navigate() overload only accepts
+    // literal keys, and every target comes from resolveRoute().
+    const navigate = navigationRef.navigate as unknown as (
+      name: string,
+      params?: Record<string, any>,
+    ) => void;
+    if (target.params) navigate(target.name, target.params);
+    else navigate(target.name);
+  }, []);
+
+  const flushPending = React.useCallback(() => {
+    const pending = pendingRouteRef.current;
+    if (!pending) return;
+    pendingRouteRef.current = null;
+    navigateTo(pending.screen, pending.params);
+  }, [navigateTo]);
+
+  /**
+   * Single decision point for "where should the app be right now?".
+   * Runs on auth changes, when persistence finishes hydrating, and when
+   * the navigation container becomes ready — whichever fires last wins,
+   * and every path is idempotent.
+   *
+   * @param captureRoute startup only: a deep link may have resolved to a
+   * logged-in screen while the store was still unhydrated — remember it
+   * so it reopens after login, then hand the screen to the auth flow.
+   */
+  const reconcile = React.useCallback(
+    (captureRoute = false) => {
+      if (!navigationRef.isReady()) return; // onReady() calls us again
+
+      if (!isAuthenticatedRef.current) {
+        const route = navigationRef.getCurrentRoute();
+        if (captureRoute && route && route.name !== 'Auth' && !pendingRouteRef.current) {
+          pendingRouteRef.current = {
+            screen: route.name,
+            params: route.params as Record<string, any>,
+          };
+        }
+        if (route?.name !== 'Auth') {
+          if (captureRoute) {
+            // Discard the pre-auth deep-link state — the target is buffered
+            // above and replayed after login.
+            navigationRef.resetRoot({ index: 0, routes: [{ name: 'Auth' }] });
+          } else {
+            // Logout keeps the historical push behaviour, so a later login
+            // pops back to the Main route already in the stack.
+            navigationRef.navigate('Auth');
+          }
+        }
+        return;
+      }
+
+      // Logged in: the auth flow may still own the screen (login just
+      // finished, or the container came up on Auth because hydration had
+      // not settled yet).
+      if (navigationRef.getCurrentRoute()?.name === 'Auth') {
+        navigationRef.navigate('Main');
+      }
+      flushPending();
+    },
+    [flushPending],
+  );
+
+  const go = React.useCallback(
+    (screen: string, params?: Record<string, any>) => {
+      pendingRouteRef.current = { screen, params };
+      reconcile();
+    },
+    [reconcile],
+  );
+
   React.useEffect(() => {
-    if (isAuthenticated) {
-      navigationRef.current?.navigate('Main');
-    } else {
-      navigationRef.current?.navigate('Auth');
+    const manager = NotificationManager.getInstance();
+    manager.setNavigationCallback(go);
+    return () => manager.setNavigationCallback(null);
+  }, [go]);
+
+  // Auth transitions. Skipped on mount: the initial route comes from
+  // initialRouteName/linking, and reconcile() runs once hydration settles.
+  React.useEffect(() => {
+    if (wasAuthenticatedRef.current === isAuthenticated) return;
+    wasAuthenticatedRef.current = isAuthenticated;
+    reconcile();
+  }, [isAuthenticated, reconcile]);
+
+  // Persistence hydrates asynchronously: until it settles, isAuthenticated
+  // is false even for a logged-in user, so the first real Auth-vs-deep-link
+  // decision can only be made here (or from onReady, whichever comes last).
+  React.useEffect(() => {
+    const persist = useAppStore.persist;
+    if (persist.hasHydrated()) {
+      reconcile(true);
+      return;
     }
-  }, [isAuthenticated]);
+    const unsubscribe = persist.onFinishHydration(() => reconcile(true));
+    return unsubscribe;
+  }, [reconcile]);
 
   if (!mounted) return null;
   return (
-    <NavigationContainer ref={navigationRef}>
+    <NavigationContainer ref={navigationRef} linking={linking} onReady={() => reconcile(true)}>
       {isAuthenticated && <IncomingCallsListener />}
       <Stack.Navigator
         screenOptions={{ headerShown: false }}

@@ -26,6 +26,22 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
+        <!-- Deep links: ojchat://chat/<id>, ojchat://user/<id>, ... (audit C5) -->
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="ojchat" />
+        </intent-filter>
+        <!-- https://ojchat.app/... — autoVerify only takes effect once
+             /.well-known/assetlinks.json is hosted for this domain; until
+             then the link still opens the app via the BROWSABLE filter. -->
+        <intent-filter android:autoVerify="true">
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" android:host="ojchat.app" />
+        </intent-filter>
       </activity>
     </application>
 </manifest>

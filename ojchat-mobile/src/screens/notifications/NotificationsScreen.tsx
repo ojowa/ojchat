@@ -18,21 +18,63 @@ import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 
 import { logger } from '../../utils/logger';
-type NotificationType = 'match' | 'message' | 'like' | 'system';
+type NotificationType = 'match' | 'message' | 'like' | 'call' | 'system';
 
+/**
+ * A row exactly as the backend returns it: `type` uses the long names
+ * ('new_message', ...), the payload lives in the jsonb `data` column, and
+ * read state / time are `readAt` / `createdAt` — there is no `subtitle`,
+ * `timestamp` or `read` field (audit C5).
+ */
 interface Notification {
   id: string;
-  type: NotificationType;
+  type: string;
   title: string;
-  subtitle: string;
-  timestamp: string;
-  read: boolean;
+  body?: string;
+  data?: unknown;
+  readAt?: string | null;
+  createdAt: string;
 }
+
+/** Maps the backend's long type names (and the local short spellings) onto
+ * the display categories. Unknown types fall back to 'system' instead of
+ * breaking the color/icon lookups. */
+const normalizeType = (type: string): NotificationType => {
+  switch (type) {
+    case 'match':
+    case 'new_match':
+      return 'match';
+    case 'message':
+    case 'new_message':
+      return 'message';
+    case 'like':
+    case 'new_like':
+    case 'super_like':
+      return 'like';
+    case 'call':
+    case 'incoming_call':
+      return 'call';
+    default:
+      return 'system';
+  }
+};
+
+const formatTimestamp = (iso: string): string => {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '';
+  const diff = Date.now() - date.getTime();
+  if (diff < 60_000) return 'now';
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}m`;
+  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}h`;
+  if (diff < 604_800_000) return `${Math.floor(diff / 86_400_000)}d`;
+  return date.toLocaleDateString();
+};
 
 const TYPE_COLORS: Record<NotificationType, string> = {
   match: colors.primary,
   message: colors.secondary,
   like: colors.primary,
+  call: colors.secondary,
   system: colors.gray400,
 };
 
@@ -44,6 +86,8 @@ const getIcon = (type: NotificationType): string => {
       return '💬';
     case 'like':
       return '👍';
+    case 'call':
+      return '📞';
     case 'system':
       return '⚙️';
   }
@@ -53,11 +97,15 @@ const NotificationSeparator = () => <View style={styles.separator} />;
 
 const NotificationsScreen: React.FC = ({ navigation }: any) => {
   const {
+    // The backend returns { notifications, unreadCount, meta } — the screen
+    // used to treat the payload itself as the array, which crashed in
+    // .filter() the moment data arrived (audit C5).
     data: notifications = [],
     isLoading,
     isError,
     refetch,
-  } = useQuery({
+  } = useQuery<Notification[]>({
+    select: (payload: any) => (Array.isArray(payload) ? payload : payload?.notifications) ?? [],
     queryKey: ['notifications'],
     queryFn: () => apiClient.get(ENDPOINTS.NOTIFICATIONS.LIST).then((r) => r.data),
   });
@@ -74,41 +122,70 @@ const NotificationsScreen: React.FC = ({ navigation }: any) => {
   }, [markAllMutation]);
 
   const handleNotificationPress = (notification: any) => {
-    if (notification.type === 'match') {
+    // Rows come straight from the backend: `type` uses the long names
+    // ('new_message', ...) and the payload lives in the jsonb `data` column
+    // — neither the short type names nor top-level conversationId ever
+    // matched, so presses silently did nothing (audit C5).
+    const type = String(notification.type ?? '');
+    let data: any = notification.data;
+    if (typeof data === 'string') {
+      try {
+        data = JSON.parse(data);
+      } catch {
+        data = {};
+      }
+    }
+    data = data || {};
+
+    if (type === 'match' || type === 'new_match') {
       navigation.navigate('Main', { screen: 'Matches' });
-    } else if (notification.type === 'message') {
-      if (notification.conversationId) {
+    } else if (type === 'message' || type === 'new_message') {
+      if (data.conversationId) {
         navigation.navigate('Conversation', {
-          conversationId: notification.conversationId,
-          otherUserId: notification.senderId || '',
-          otherName: notification.senderName || '',
+          conversationId: data.conversationId,
+          otherUserId: data.senderId || '',
+          otherName: notification.title || '',
         });
       }
-    } else if (notification.type === 'like') {
+    } else if (type === 'like' || type === 'new_like' || type === 'super_like') {
       navigation.navigate('LikesYou');
+    } else if (type === 'call' || type === 'incoming_call') {
+      if (data.callId && data.callerId) {
+        navigation.navigate('IncomingCall', {
+          callId: data.callId,
+          callerId: data.callerId,
+          callType: data.callType === 'video' ? 'video' : 'voice',
+        });
+      }
     }
   };
 
-  const renderNotification = ({ item }: { item: Notification }) => (
-    <TouchableOpacity
-      style={[styles.notificationItem, !item.read && styles.unreadItem]}
-      activeOpacity={0.7}
-      onPress={() => handleNotificationPress(item)}
-    >
-      <View style={[styles.iconCircle, { backgroundColor: TYPE_COLORS[item.type] + '20' }]}>
-        <Text style={styles.iconText}>{getIcon(item.type)}</Text>
-      </View>
-      <View style={styles.content}>
-        <Text style={[styles.title, !item.read && styles.unreadTitle]} numberOfLines={1}>
-          {item.title}
-        </Text>
-        <Text style={styles.subtitle} numberOfLines={2}>
-          {item.subtitle}
-        </Text>
-      </View>
-      <Text style={styles.timestamp}>{item.timestamp}</Text>
-    </TouchableOpacity>
-  );
+  const renderNotification = ({ item }: { item: Notification }) => {
+    const type = normalizeType(item.type);
+    const read = item.readAt != null;
+    return (
+      <TouchableOpacity
+        style={[styles.notificationItem, !read && styles.unreadItem]}
+        activeOpacity={0.7}
+        onPress={() => handleNotificationPress(item)}
+      >
+        <View style={[styles.iconCircle, { backgroundColor: TYPE_COLORS[type] + '20' }]}>
+          <Text style={styles.iconText}>{getIcon(type)}</Text>
+        </View>
+        <View style={styles.content}>
+          <Text style={[styles.title, !read && styles.unreadTitle]} numberOfLines={1}>
+            {item.title}
+          </Text>
+          {!!item.body && (
+            <Text style={styles.subtitle} numberOfLines={2}>
+              {item.body}
+            </Text>
+          )}
+        </View>
+        <Text style={styles.timestamp}>{formatTimestamp(item.createdAt)}</Text>
+      </TouchableOpacity>
+    );
+  };
 
   const renderEmpty = () => (
     <View style={styles.emptyContainer}>
@@ -124,7 +201,7 @@ const NotificationsScreen: React.FC = ({ navigation }: any) => {
     </TouchableOpacity>
   );
 
-  const unreadCount = notifications.filter((n: Notification) => n && !n.read).length;
+  const unreadCount = notifications.filter((n) => n && n.readAt == null).length;
 
   return (
     <SafeAreaView style={styles.safeArea}>
