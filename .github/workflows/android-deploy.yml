@@ -1,0 +1,74 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Restore Gradle cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('**/*.gradle*', '**/gradle-wrapper.properties') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Restore node_modules cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ojchat-mobile/node_modules
+            ~/.npm
+          key: ${{ runner.os }}-node-modules-${{ hashFiles('ojchat-mobile/package-lock.json') }}
+          restore-keys: |
+            ${{ runner.os }}-node-modules-
+
+      - name: Install dependencies
+        run: npm ci --legacy-peer-deps
+        working-directory: ojchat-mobile
+
+      - name: Debug: print Gradle wrapper version
+        run: cat android/gradle/wrapper/gradle-wrapper.properties
+        working-directory: ojchat-mobile
+
+      - name: Decode release keystore from Base64 secret
+        run: |
+          echo "${{ secrets.RELEASE_STORE_FILE_BASE64 }}" | base64 -d > release-keystore.jks
+          echo "STORE_FILE=$(pwd)/release-keystore.jks" >> $GITHUB_ENV
+
+      - name: Build release APK
+        env:
+          RELEASE_STORE_FILE: ${{ env.STORE_FILE }}
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease
+        working-directory: ojchat-mobile/android
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ojchat-release-apk
+          path: ojchat-mobile/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 30
