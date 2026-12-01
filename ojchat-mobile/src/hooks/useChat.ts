@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { SOCKET_EVENTS } from '../constants/socketEvents';
 import { LocalMessageRepository } from '../database/repositories/localMessageRepository';
 import { chatApi, ConversationsResponse } from '../services/api/chatApi';
@@ -35,10 +35,18 @@ export function useConversations(page = 1) {
   return query;
 }
 
-export function useMessages(conversationId: string | undefined, page = 1) {
-  return useQuery({
-    queryKey: ['messages', conversationId, page],
-    queryFn: () => chatApi.getMessages(conversationId as string, page),
+export function useMessages(conversationId: string | undefined) {
+  return useInfiniteQuery({
+    queryKey: ['messages', conversationId],
+    queryFn: ({ pageParam = 1 }) =>
+      chatApi.getMessages(conversationId as string, pageParam as number),
+    initialPageParam: 1,
+    // When the server reports `hasMore`, return the next page; otherwise
+    // return undefined to stop pagination (audit M9).
+    getNextPageParam: (lastPage) => {
+      const hasMore = lastPage.meta?.hasMore ?? false;
+      return hasMore ? (lastPage.meta?.page ?? 1) + 1 : undefined;
+    },
     enabled: !!conversationId,
     staleTime: 10000,
   });

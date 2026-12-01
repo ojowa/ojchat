@@ -116,7 +116,15 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
   // inset instead of a magic-number fraction of screen height (audit M11).
   // This correctly accounts for Dynamic Island, home indicators, and notches.
   const keyboardOffset = Math.round(bottomInset || screenHeight * 0.1);
-  const { data, isLoading, isError, refetch } = useMessages(conversationId);
+  const {
+    data,
+    isLoading,
+    isError,
+    refetch,
+    fetchNextPage,
+    hasNextPage,
+    isFetchingNextPage,
+  } = useMessages(conversationId);
   const sendMessage = useSendMessage();
   const deleteMessage = useDeleteMessage(conversationId);
   const reactToMessage = useReactToMessage(conversationId);
@@ -148,7 +156,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
   } = useEnsureConversation();
   const isFocused = useIsFocused();
   const { mutate: markAsReadMutate } = useMarkAsRead(conversationId ?? '');
-  const lastMessageId = data?.messages?.[0]?.id;
+  const lastMessageId = data?.pages[0]?.messages?.[0]?.id;
   const queryClient = useQueryClient();
 
   // Local rows that never reached the server (audit H6). The server list can
@@ -342,7 +350,8 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     conversationId,
   ]);
 
-  const messages = data?.messages || [];
+  // Flatten all fetched pages into a single message list (audit M9).
+  const messages = data?.pages.flatMap((page) => page.messages) || [];
 
   const feed = useMemo<FeedItem[]>(() => {
     // Merge local-only rows into the server list. A local row is dropped once
@@ -560,14 +569,22 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
         contentContainerStyle={styles.list}
         estimatedItemSize={80}
         inverted
+        onStartReached={hasNextPage ? () => void fetchNextPage() : undefined}
         ListFooterComponent={
-          typingUsers.length > 0 ? (
-            <View style={styles.typingContainer}>
-              <Text style={styles.typingText}>
-                {typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing...
-              </Text>
-            </View>
-          ) : null
+          <>
+            {typingUsers.length > 0 ? (
+              <View style={styles.typingContainer}>
+                <Text style={styles.typingText}>
+                  {typingUsers.join(', ')} {typingUsers.length === 1 ? 'is' : 'are'} typing...
+                </Text>
+              </View>
+            ) : null}
+            {isFetchingNextPage && hasNextPage ? (
+              <View style={styles.typingContainer}>
+                <Text style={styles.typingText}>Loading older messages…</Text>
+              </View>
+            ) : null}
+          </>
         }
       />
     );

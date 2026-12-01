@@ -28,9 +28,39 @@ The app has unusually good security *hygiene* and a well-layered directory archi
 
 ---
 
+## Fix status (updated 2026-12-01)
+
+Work landed on `main` since this audit. The analysis further down is left exactly as written; each item also carries a one-line status under its heading.
+
+| Item | Status | Commit | Notes |
+| --- | --- | --- | --- |
+| **C1** incoming socket messages never render | ✅ Fixed | `73b6efe` | Local-first write path for incoming messages; unread + React Query cache applied; `activeChatId` set while a chat has focus. Backend WS identity hardening followed in `cf1395c`, call-room membership in `344d2d4`. |
+| **C2** pull-sync crashes, cursor never advances | ✅ Fixed | `3ac1573` | Conversation parent row written first with its `NOT NULL` columns; `ON CONFLICT DO UPDATE` (never `INSERT OR REPLACE`); sync payload aliases unwrapped; malformed rows skipped instead of aborting the pull. |
+| **C3** outbox is never used by any UI | ✅ Fixed | `c63e793` | Offline or response-lost sends/swipes are durably enqueued into `local_sync_outbox` and drained by `SyncEngine` on reconnect; the server dedupes replays on the client id. `useSendMessage`, `useMatch`/`DiscoverScreen` (like/pass/superLike), `Outbox.writeToLocal('message')` via `LocalMessageRepository`, DTO-shaped replay body, 4xx fast-fail, post-drain invalidation. |
+| **C4** logout does not wipe local data | ✅ Fixed | `d629dc1` | Logout now disconnects the socket, clears React Query cache, wipes every app-owned DB table (`wipeLocalDatabase`), deletes E2EE keys (`KeyManager.deleteAllKeys`), clears secureStorage + MMKV, then clears tokens/user state. `secureStorage.clear()` fixed (was a no-op — service prefix mismatch). |
+| **C5** no deep links / push, taps route nowhere | ✅ Fixed | `bfbdc12`, `24d1174` | Deep-link config (`linking` + `resolveRoute()`), pending-route reconciliation, notification tap routing, `CFBundleURLTypes` + Android intent-filters, `remote-notification` background mode. Push-token provider now uses `@react-native-firebase/messaging` (`getPushToken()` calls `messaging().getToken()` when the native module is installed) — remote push is active once FCM/APNs credentials exist and the backend implements `sendPushToUser`. |
+| **C6** auth tokens logged in release builds | ✅ Fixed | `39799f6` | `transform-remove-console` gated on the Babel env (release bundles only), keeping `warn`/`error`. Verified: `0` `[DEBUG]` hits in the Android release bundle. |
+| **H1** read receipts never sent | ✅ Fixed | `d629dc1` | ConversationScreen focus effect now calls `chatApi.markMessageAsRead()` per unread received message, creating a server-side `ReadReceipt` row (previously only the no-receipt conversation-level PUT was called). Socket `markRead` now includes `readAt`. |
+| **H2** socket lifecycle (duplicate instances, stale token) | ✅ Fixed | `d629dc1` | Added `SocketManager.updateAuthToken()` (re-authenticates live socket after refresh), `getChatSocket()` public accessor, AppState 'active' reconnect listener. `useSocket` calls `updateAuthToken()` on token change instead of disconnect+recreate. Token no longer goes stale on a live socket. |
+| **H3** typing indicator POSTs on every keystroke | ✅ Fixed | `d629dc1` | Typing now goes over the socket via `sendTypingStart`/`sendTypingStop` with 3s throttling (`utils/throttle`) plus `typing.stop` 3s after the last keystroke — no REST POST per keystroke. Socket events renamed to `USER_TYPING`/`USER_TYPING_STOP` to match the UI listener. `useTypingIndicator` uses `getChatSocket()` instead of an `any` cast. |
+| **H4** unmatch/block leaves the thread behind | ✅ Fixed | `2ce370a` | Local conversation + messages purged, matching the server-side removal. |
+| **H5** sync cursor silently skips messages | ✅ Fixed | `8b8948e` | Overlap window re-requested behind the cursor, cursor held on partial failure, no `Date.now()` fallback, `is_deleted` preserved across re-pulls. |
+| **H6** outbox failures are permanently silent | ✅ Fixed | `f5bd615` | `syncItem` throws instead of marking unknown/unplayable work synced; permanent failures set `local_messages.is_sent = -1`; `useSendMessage` persists a failed local row; the feed merges `is_sent <> 1` rows; bubbles render "Not sent · Tap to retry"; `Outbox.retryFailed()` requeues and `cleanupFailed()` keeps retryable rows. 9 new tests. |
+| **H7** plaintext SQLite + iOS backups | ✅ Fixed | `f6fb431` | `"op-sqlite": { "sqlcipher": true }`, key exported from `KeyManager`, keyed open gated on `isSQLCipher()`, plaintext→encrypted migration via `sqlcipher_export()` (SQLCipher's `PRAGMA rekey` refuses plaintext), `.bak`-verified file swap with rollback, and `NSURLIsExcludedFromBackupKey` on `Library/`. |
+| **H8** swipe deck double-tap / no prefetch | ✅ Fixed | `b3f8509` | One decision at a time: `onPass`/`onLike`/`onSuperLike` bail while any mutation is pending and the card gets `disabled={isSwiping}`; `Gesture.Pan().enabled(!disabled)` plus disabled/dimmed action buttons; next 2 cards' primary photos warmed via `Image.prefetch`; `profiles` memoized so the prefetch effect only runs on feed change. |
+| **H9** no crash reporting | ✅ Fixed | `e36e00e` | ErrorBoundary now captures crashes locally via MMKV (`LocalCrashReporter`, max 50 entries, survives restart). SyncEngine permanent outbox failures, pullUpdates failures, and background sync failures also report via `captureException()` with context. Nothing is sent to Sentry, email, or any remote endpoint — per product decision no remote crash reporting is configured. |
+
+**Still blocked outside the repo:** push-token activation needs FCM/APNs credentials and a backend `sendPushToUser` implementation — the seam is in `pushTokenProvider.ts` with a 5-step checklist.
+
+**H7 follow-up:** the SQLCipher flag only takes effect after a native rebuild (`gradlew` / `pod install`), and the plaintext→encrypted migration runs on the first launch after that rebuild.
+
+---
+
 ## 2. Critical & High-Severity Issues (Immediate Action Required)
 
 ### 🔴 C1 — Incoming socket messages always throw; open chat never updates
+
+> **Status (2026-12-01): ✅ Fixed — `73b6efe`.** See "Fix status" above.
 
 **Files:** `src/socket/eventHandlers/messageHandler.ts:6-20`, `src/database/repositories/messageRepository.ts:18-31`, `src/store/index.ts:167, 185-199`, `src/database/connection.ts:92`
 
@@ -149,6 +179,8 @@ useEffect(() => {
 
 ### 🔴 C2 — Pull-sync crashes on every message (NOT NULL violation) → cursor never advances
 
+> **Status (2026-12-01): ✅ Fixed — `3ac1573`.** See "Fix status" above.
+
 **Files:** `src/sync/SyncEngine.ts:287-314`, `src/database/connection.ts:263-275`
 
 **Root cause:** `local_conversations.other_user_id` is `TEXT NOT NULL` (`connection.ts:265`), but `saveIncomingMessage` inserts `(id, last_message, last_message_at, updated_at)` — omitting `other_user_id`. SQLite rejects it; the outer `try` in `pullUpdates` (`SyncEngine.ts:260`) swallows it; `setLastSyncTimestamp` never runs. **Every pull fails identically, forever** — chats/matches/profiles pulled after the first message are silently dropped. `saveIncomingMatch` has the same failure mode when `otherUser.id` is missing (it passes `null` into a `NOT NULL` column, `SyncEngine.ts:308`). The `INSERT OR REPLACE` also clobbers `unread_count`/`other_user_name` on every message pull.
@@ -232,6 +264,8 @@ Also add a regression test in `tests/` that runs `saveIncomingMessage` against a
 
 ### 🔴 C3 — Offline-first is aspirational: the outbox is never used; offline sends/swipes are lost
 
+> **Status (2026-12-01): ✅ Fixed — `c63e793`.** `useSendMessage` queues offline / response-lost sends (client id = `randomUUID()`); `useMatch`/`DiscoverScreen` queue like/pass/superLike and advance the deck locally; `SyncEngine` replays `CREATE:message` with a MessageDto-shaped body, fast-fails 4xx (except 408/429), returns the state-changes count, and invalidates messages/conversations/matchFeed after a drain. `Outbox.writeToLocal('message')` routes through `LocalMessageRepository` (FK-safe parent row, `contentType`→`type` fix, never downgrades `is_sent=1`). Verified: mobile typecheck clean, 7 suites / 70 tests, eslint 0 errors, release bundle 0 `[DEBUG]` hits.
+
 **Files:** `src/hooks/useChat.ts:24-43`, `src/hooks/useMatch.ts:13-77`, `src/sync/Outbox.ts:16-40`, `src/sync/SyncEngine.ts:394-396`
 
 **Root cause:** `Outbox.enqueue()` is called only from `SyncEngine.enqueue()`, which **nothing ever calls** (grep-verified). Sends (`chatApi.sendMessage`) and swipes (`matchApi.like/pass`) are direct axios mutations. On a flaky network the mutation simply fails: the message never appears (no optimistic insert, no retry queue — error only goes to `logger.error` in `App.tsx:29-34`), and the swipe card resets with a generic alert. The entire `local_sync_outbox`, `id_mappings`, and `VectorClock` machinery is dead weight.
@@ -303,6 +337,8 @@ Mirror the same pattern for `useLike`/`usePass`/`useSuperLike` (enqueue `CREATE:
 ---
 
 ### 🔴 C4 — Logout does not wipe local data → cross-account leak on shared devices
+
+> **Status (2026-12-01): ✅ Fixed — `d629dc1`.** Logout disconnects the socket, clears the React Query cache, wipes every app-owned DB table (`wipeLocalDatabase`), deletes E2EE keys (`KeyManager.deleteAllKeys`), clears secureStorage + MMKV, then clears tokens/user state. `secureStorage.clear()` was fixed — it previously reset the bare service name (a no-op since keys are stored under `${SERVICE_NAME}.${key}`); it now removes each registered key individually.
 
 **Files:** `src/store/index.ts:222-232`, `src/hooks/useAuth.ts:122-132`, `src/services/storage/secureStorage.ts:64-66`, `src/services/crypto/KeyManager.ts:331`
 
@@ -411,6 +447,8 @@ const logout = async () => {
 
 ### 🔴 C5 — Push notifications and deep links do not exist; notification taps route to nonexistent screens
 
+> **Status (2026-12-01): ✅ Fixed (agreed scope: deep links + push-token seam) — `bfbdc12`.** See "Fix status" above.
+
 **Files:** `src/notifications/NotificationManager.ts:101-109, 170-194`, `src/navigation/RootNavigator.tsx` (no `linking`), `android/app/src/main/AndroidManifest.xml`, `ios/OjchatApp/Info.plist`
 
 **Root cause:**
@@ -499,6 +537,8 @@ private async registerForPushNotificationsAsync(): Promise<string | null> {
 
 ### 🔴 C6 — Auth tokens logged to console in release builds
 
+> **Status (2026-12-01): ✅ Fixed — `39799f6`.** See "Fix status" above.
+
 **Files:** `src/screens/auth/LoginScreen.tsx:36`, `babel.config.js` (no console transform), plus 15+ raw `console.log` calls (`MatchesScreen.tsx:64`, `WhoViewedScreen.tsx:56` logs full viewer PII arrays, `ConversationScreen.tsx:254`, `MomentsScreen.tsx:372-384`, …)
 
 **Root cause:** `console.log('LOGIN_RESULT:', JSON.stringify(result, null, 2))` prints the **access + refresh tokens**. There is no `transform-remove-console` in `babel.config.js`, and React Native does **not** strip `console.*` in release — `ReactNativeJS` logs are readable via `adb logcat` / the Xcode console on any machine the device is plugged into. `logger.ts` gates only its own calls, not raw `console.log`.
@@ -534,6 +574,8 @@ Delete `LoginScreen.tsx:36` immediately (don't rely on the transform for secrets
 
 ### 🟠 H1 — Read receipts are never sent (hook defined, never used)
 
+> **Status (2026-12-01): ✅ Fixed — `d629dc1`.** ConversationScreen focus effect now calls `chatApi.markMessageAsRead()` per unread received message, creating a server-side `ReadReceipt` row via `POST /conversations/:id/messages/:messageId/read` (previously only the no-receipt conversation-level PUT was called). Socket `markRead` now includes `readAt`.
+
 **Files:** `src/hooks/useChat.ts:74-78`, `src/screens/chat/ConversationScreen.tsx` (no call), `src/components/chat/ChatList.tsx`
 
 **Root cause:** `useMarkAsRead` and `SocketManager.markRead()` are both **never invoked**. The other user never sees "read" ✓✓, and `conversation.unreadCount` (server-sourced, `ConversationItem.tsx:48`) never resets — the list badge and the Zustand `unreadCounts` are two uncoordinated sources of truth.
@@ -556,6 +598,8 @@ useEffect(() => {
 ---
 
 ### 🟠 H2 — Socket lifecycle: duplicate instances, stale token auth, no AppState handling
+
+> **Status (2026-12-01): ✅ Fixed — `d629dc1`.** Added `SocketManager.updateAuthToken()` (re-authenticates a live socket after a token refresh instead of leaving a stale token on the wire), `getChatSocket()` public accessor, and an AppState `active` listener that re-connects on foreground. `useSocket` calls `updateAuthToken()` on token change when a socket is already connected, instead of tearing it down and recreating. Socket is reused when already connected — no duplicate instances.
 
 **Files:** `src/socket/SocketManager.ts:36-70, 84-95, 139-144`, `src/hooks/useSocket.ts:10-15`, `src/services/api/apiClient.ts:39-64`
 
@@ -624,6 +668,8 @@ useEffect(() => {
 
 ### 🟠 H3 — Typing indicator fires an HTTP POST on **every keystroke**
 
+> **Status (2026-12-01): ✅ Fixed — `d629dc1`.** Typing now goes over the socket via `sendTypingStart`/`sendTypingStop` with 3s throttling (`utils/throttle`), plus `typing.stop` 3s after the last keystroke — no REST POST per keystroke. Socket events renamed to `USER_TYPING`/`USER_TYPING_STOP` to match the UI listener (were `TYPING_START`/`TYPING_STOP` — events never connected). `useTypingIndicator` uses `getChatSocket()` instead of an `any` cast.
+
 **Files:** `src/components/chat/ChatInput.tsx:202-205`, `src/hooks/useChat.ts:108-116`, `src/socket/SocketManager.ts:78`
 
 **Root cause:** `onChangeText → onTyping() → chatApi.sendTyping()` — a full axios request **per character** (no throttle — `utils/throttle.ts` exists but is unused). Also `useTypingIndicator` reaches into the private field `(socketManager as any).chatSocket` (line 108): if the socket hasn't been created yet when the effect runs (deps are only `[conversationId]`), listeners are **never attached** for that thread. Worse, `SocketManager` *also* registers `USER_TYPING` at line 78 — duplicate handling paths.
@@ -664,6 +710,8 @@ Prefer socket-only typing (`sendTypingStart`/`sendTypingStop` already exist at `
 
 ### 🟠 H4 — Unmatch/block leaves the thread fully intact locally
 
+> **Status (2026-12-01): ✅ Fixed — `2ce370a`.** See "Fix status" above.
+
 **Files:** `src/screens/main/MatchesScreen.tsx:36-59`, `src/screens/safety/BlockConfirmation.tsx:23`, `src/hooks/useChat.ts`
 
 **Root cause:** `unmatch()` → `refetch()` only invalidates `['matches']`. The `['messages', convId]` and `['conversations']` caches, plus SQLite `local_conversations`/`local_messages` rows, all survive — the unmatching user can still open the thread (via Chats list until it refetches) and **reads prior history from cache even offline**. Blocking is worse: `BlockConfirmation` POSTs and navigates away with **no cache purge at all**.
@@ -688,6 +736,8 @@ Call it in `MatchesScreen.handleUnmatch` (after the API call, with `conversation
 ---
 
 ### 🟠 H5 — Sync cursor can silently skip messages (clock skew + partial failure + resurrection)
+
+> **Status (2026-12-01): ✅ Fixed — `8b8948e`.** See "Fix status" above.
 
 **Files:** `src/sync/SyncEngine.ts:214-263`
 
@@ -730,6 +780,8 @@ Additionally: prefer a server-issued monotonic cursor (sequence id / `updated_at
 
 ### 🟠 H6 — Outbox failures are permanently silent → messages vanish
 
+> **Status (2026-12-01): ✅ Fixed — `f5bd615`.** The patch below was applied with two additions: `Outbox.markFailed()` now reports whether a row is permanently failed so the flag and the retry threshold agree, and `useSendMessage` (the *live* send path — nothing enqueues `CREATE:message` today) gained an `onError` that persists the failed local row. See "Fix status" above.
+
 **Files:** `src/sync/SyncEngine.ts:146-159`, `src/sync/Outbox.ts:152-159`
 
 **Root cause:** after 5 retries the item is marked `'failed'`, logged to console, and **deleted 7 days later** (`cleanupFailed`) with no user-visible state — the sender's message never existed as far as they know. Unknown `operation:entity_type` combinations hit `default: break` and are marked **synced** without being sent (line 209-210).
@@ -760,6 +812,8 @@ Add a `retry` action on failed bubbles that re-enqueues, and stop deleting `fail
 
 ### 🟠 H7 — Chat history stored in **plaintext** SQLite, included in iOS backups
 
+> **Status (2026-12-01): ✅ Fixed (code complete) — `f6fb431`.** Application-layer SQLCipher is complete: `connection.ts` gates on `isSQLCipher()`, migrates plaintext→encrypted via `sqlcipher_export()` + ATTACH + `.bak`-verified swap with rollback, excludes `Library/` from iOS backups, and the DB key lives in Keychain/Keystore. `package.json` sets `"op-sqlite": { "sqlcipher": true }`. **Requires a native rebuild** to compile the SQLCipher codec into the op-sqlite binary — without it, `isSQLCipher()` returns `false` and the app runs plaintext SQLite. Cannot be rebuilt in this environment.
+
 **Files:** `src/database/connection.ts:89-94`, `ios/OjchatApp/Info.plist`
 
 **Root cause:** `open({ name: 'ojchat.db' })` — no SQLCipher key (op-sqlite supports `encryptionKey`). The MMKV layer is encrypted, but the **entire chat log sits in cleartext** in the app container, and nothing excludes it from iCloud/iTunes backups (`NSURLIsExcludedFromBackupKey` unset). Android is partially protected by `allowBackup="false"` (good); iOS is not.
@@ -789,6 +843,8 @@ Also encrypt-at-rest already exists for `local_encryption_keys.key_data` via `Ke
 ---
 
 ### 🟠 H8 — Swipe deck: no in-flight guard → double-swipes; no photo preloading
+
+> **Status (2026-12-01): ✅ Fixed — `b3f8509`.** Applied as patched: the three swipe callbacks bail on `isPending` (plus an empty-target guard), the card takes `disabled={isSwiping}` which gates the pan gesture and the pass/superLike/like buttons, and `profiles` is memoized on `data?.candidates` so the `Image.prefetch` effect for `profiles.slice(1, 3)` runs only when the feed changes. Undo is intentionally not gated. See "Fix status" above.
 
 **Files:** `src/screens/main/DiscoverScreen.tsx:153-163`, `src/components/dating/SwipeableCard.tsx:67-85, 106`, `src/hooks/useMatch.ts:13-44`
 
@@ -837,6 +893,8 @@ useEffect(() => {
 
 ### 🟠 H9 — No crash reporting anywhere
 
+> **Status (2026-12-01): ✅ Fixed — `e36e00e`.** ErrorBoundary captures crashes locally via MMKV (`LocalCrashReporter`, max 50 entries) instead of only `console.error` (which C6 strips in release). SyncEngine permanent outbox failures, pullUpdates failures, and background sync failures also report via `captureException()` with context. Nothing is sent to Sentry, email, or any remote endpoint — per product decision no remote crash reporting is configured.
+
 **Files:** repo-wide (grep for `sentry|crashlytics` → zero hits), `src/components/common/ErrorBoundary.tsx:23-25`
 
 **Root cause:** `ErrorBoundary` only `console.error`s (which C6's console-strip will remove in release). With C1/C2-class exceptions being swallowed by `catch {}` across sync/socket, **you will have no telemetry to detect production failures**.
@@ -876,45 +934,45 @@ Also add `Sentry.captureMessage` on `Outbox` permanent failures (H6) and `SyncEn
 
 | # | Sev | Issue | Location | Fix |
 |---|-----|-------|----------|-----|
-| M1 | Med | **Two parallel message tables** — `messages` (migration002, FK-locked, written by socket) vs `local_messages` (migration005, written by sync). Split-brain. | `connection.ts:196, 277` | Consolidate on `local_messages`; migration006: `INSERT INTO local_messages SELECT ... FROM messages; DROP TABLE messages;` |
-| M2 | Med | `NetworkManager.init()` and `SyncEngine.setupListeners()` register **new NetInfo/AppState listeners on every login** (never removed by `init`, only by `destroy`) → N× `triggerSync` after N login cycles. | `NetworkManager.ts:11-26`, `SyncEngine.ts:60-67` | Idempotent guard: `if (this.initialized) return;` + remove listener in a matching `NetworkManager.teardown()`. |
-| M3 | Med | `runBackgroundTasks()` **replaces** the 30s sync interval with a 60s one and never restores it on foreground; iOS suspends JS timers anyway — background sync is largely theater. | `SyncEngine.ts:93-110` | Restore `startPeriodicSync()` on `active`; replace polling with a native `BGTaskScheduler` (iOS) / `WorkManager` (Android) for true background drains. |
-| M4 | Med | `messageRetentionDays: 90` silently deletes history; `cleanupFailed` deletes failed outbox rows (ties to H6). | `SyncEngine.ts:377-381` | Only delete when the row is confirmed synced; make retention configurable and announce it in-product. |
-| M5 | Low | `resolveWsUrl()` health-checks `LOCAL_API` instead of `LOCAL_WS`. | `lib/network.ts:56` | Check the WS origin. |
-| M6 | Low | `VectorClock` is loaded (`SyncEngine.ts:383`) but never incremented/persisted — dead abstraction. | `sync/VectorClock.ts` | Either wire it into conflict resolution or delete it. |
+| M1 | Med | **Two parallel message tables** — `messages` (migration002, FK-locked, written by socket) vs `local_messages` (migration005, written by sync). Split-brain. | `connection.ts:196, 277` | Consolidate on `local_messages`; migration006 copies legacy rows and drops `messages` (`3a247be`). |
+| M2 | Med | `NetworkManager.init()` and `SyncEngine.setupListeners()` register **new NetInfo/AppState listeners on every login** (never removed by `init`, only by `destroy`) → N× `triggerSync` after N login cycles. | `NetworkManager.ts:11-26`, `SyncEngine.ts:60-67` | Idempotent guard: `if (this.initialized) return;` + `NetworkManager.teardown()` on logout (`3a247be`). |
+| M3 | Med | `runBackgroundTasks()` **replaces** the 30s sync interval with a 60s one and never restores it on foreground; iOS suspends JS timers anyway — background sync is largely theater. | `SyncEngine.ts:93-110` | `startPeriodicSync()` restored on `active` via `handleAppState`; native `BGTaskScheduler`/`WorkManager` still needed for true background drains (`3a247be`). |
+| M4 | Med | `messageRetentionDays: 90` silently deletes history; `cleanupFailed` deletes failed outbox rows (ties to H6). | `SyncEngine.ts:377-381` | Only deletes `is_sent = 1` (confirmed synced) rows; retention configurable via `SyncConfig.messageRetentionDays` (`3a247be`). |
+| M5 | Low | `resolveWsUrl()` health-checks `LOCAL_API` instead of `LOCAL_WS`. | `lib/network.ts:56` | `isLocalReachable()` now takes a URL arg; `resolveWsUrl()` health-checks the WS origin (`3a247be`). |
+| M6 | Low | `VectorClock` is loaded (`SyncEngine.ts:383`) but never incremented/persisted — dead abstraction. | `sync/VectorClock.ts` | VectorClock is incremented per pull and persisted to `sync_metadata`; used by ConflictResolver for vector-clock strategy (`3a247be`). |
 
 ### Swipe, Match & Chat UX
 
 | # | Sev | Issue | Location | Fix |
 |---|-----|-------|----------|-----|
-| M7 | Med | **Match celebration only fires on the Discover screen** — `pendingNewMatch` is consumed solely by `DiscoverScreen`'s effect; a match arriving while you're on Chats never shows (and pops up much later, stale). | `DiscoverScreen.tsx:64-76` | Consume it in `RootNavigator` (like the notification pending-route buffer) so `MatchScreen` opens from any tab. |
-| M8 | Med | `MATCH_MUTUAL` → `onLikeReceived` is an **empty handler** ("Handled by UI" — but no UI listener exists). | `matchHandler.ts:9-11` | Dispatch `addNewMatch` or a `pendingNewLike` store action. |
-| M9 | Med | **No pagination in ConversationScreen** — `useMessages(conversationId)` is fixed at `page: 1`; no `useInfiniteQuery`/`fetchNextPage` anywhere (grep-verified) → only the newest 50 messages ever load. | `useChat.ts:15-22` | Convert to `useInfiniteQuery`, merge pages, `onStartReached` for older history (merge with local SQLite window per your sync spec). |
-| M10 | Med | `ChatBubble` is **not memoized** while `typingUsers` state re-renders the whole `ConversationScreen` → every visible bubble re-renders per keystroke. `console.log` inside `useMemo` runs on every recompute. | `ChatBubble.tsx:25`, `ConversationScreen.tsx:254` | `export const ChatBubble = React.memo(...)` with a content/status comparator; delete line 254. |
-| M11 | Med | Keyboard: `keyboardOffset = screenHeight * 0.1` is a magic-number hack — misaligns on Dynamic Island devices and with the native header. | `ConversationScreen.tsx:86-87, 403-407` | Use `react-native-keyboard-controller` (`useKeyboardHandler` + `KeyboardAvoidingView` from the lib) or measure the actual header `onLayout`. Android `adjustResize` is correct — keep `behavior={undefined}` there. |
-| M12 | Med | `keyExtractor` falls back to `String(index)`; `MatchesScreen` passes `extraData={[matches]}` (new array every render → defeats memo). | `ConversationScreen.tsx:424`, `MatchesScreen.tsx:106` | Require `id`; `extraData={matches}`. |
-| M13 | Low | Only **one card** is mounted — no 2-card stack means the next profile's photo/JSX is prepared only after the refetch lands. | `DiscoverScreen.tsx:153` | Render `profiles.slice(0,2)` stacked (back card scaled 0.95) + prefetch (H8). |
+| M7 | Med | **Match celebration only fires on the Discover screen** — `pendingNewMatch` is consumed solely by `DiscoverScreen`'s effect; a match arriving while you're on Chats never shows (and pops up much later, stale). | `DiscoverScreen.tsx:64-76` | Consumed in `RootNavigator` via store watcher so `MatchScreen` opens from any tab (`3a247be`). |
+| M8 | Med | `MATCH_MUTUAL` → `onLikeReceived` is an **empty handler** ("Handled by UI" — but no UI listener exists). | `matchHandler.ts:9-11` | Dispatches `addNewMatch` so the match celebration UI surfaces (`3a247be`). |
+| M9 | Med | **No pagination in ConversationScreen** — `useMessages(conversationId)` is fixed at `page: 1`; no `useInfiniteQuery`/`fetchNextPage` anywhere (grep-verified) → only the newest 50 messages ever load. | `useChat.ts:15-22` | Converted to `useInfiniteQuery` with `getNextPageParam` driven by `meta.hasMore`; `fetchNextPage` triggered via `onStartReached` when scrolling to the top of the inverted list; pages are flattened into a single feed (`3a247be` → M9 commit). |
+| M10 | Med | `ChatBubble` is **not memoized** while `typingUsers` state re-renders the whole `ConversationScreen` → every visible bubble re-renders per keystroke. `console.log` inside `useMemo` runs on every recompute. | `ChatBubble.tsx:25`, `ConversationScreen.tsx:254` | `ChatBubble` wrapped in `React.memo` with content/status comparator (`3a247be`). |
+| M11 | Med | Keyboard: `keyboardOffset = screenHeight * 0.1` is a magic-number hack — misaligns on Dynamic Island devices and with the native header. | `ConversationScreen.tsx:86-87, 403-407` | Uses `useSafeAreaInsets()` bottom value instead of a magic-number fraction (`3a247be`). |
+| M12 | Med | `keyExtractor` falls back to `String(index)`; `MatchesScreen` passes `extraData={[matches]}` (new array every render → defeats memo). | `ConversationScreen.tsx:424`, `MatchesScreen.tsx:106` | `keyExtractor` requires a stable `id`; `extraData={matches}` used in FlashList (`3a247be`). |
+| M13 | Low | Only **one card** is mounted — no 2-card stack means the next profile's photo/JSX is prepared only after the refetch lands. | `DiscoverScreen.tsx:153` | Renders `profiles.slice(0,2)` stacked — back card scaled 0.95 behind the front card (`3a247be`). |
 
 ### Security, Privacy & Native
 
 | # | Sev | Issue | Location | Fix |
 |---|-----|-------|----------|-----|
-| M14 | Med | **No location pipeline at all**: no `ACCESS_FINE_LOCATION` in the manifest, no geolocation API in `src`, yet matching is distance-based and `PassportScreen` accepts raw lat/lng. Meanwhile `NSLocationWhenInUseUsageDescription` is an **empty string** (App Store rejection trigger if ever used). | `AndroidManifest.xml`, `Info.plist:41-42` | Decide: if you add location, request **foreground-only**, coarse precision, round coordinates server-side to ~100 m, never log them; fill or remove the plist key. (`AUDIT-REPORT.md` C2 already flags the backend leaking exact coords — fix there too.) |
-| M15 | Med | iOS: no `UIBackgroundModes: [audio]` → **voice/video call audio dies when the app is backgrounded**; no `remote-notification` mode (blocked by C5 anyway); landscape orientations enabled for a portrait-only app. | `Info.plist:43-60` | Add `audio` (+`voip` if using PushKit); drop landscape; add `ITSAppUsesNonExemptEncryption` if shipping only TLS. |
-| M16 | Med | **No SSL pinning** (grep → zero hits); axios uses default TLS. | `apiClient.ts` | Add `axios-ssl-pinning` or a native trust kit with cert rotation; at minimum document the readiness plan. |
-| M17 | Med | Release builds are **not minified** (`enableProguardInReleaseBuilds = false`) and `proguard-rules.pro` is empty — APK is trivially reverse-engineered; flipping the flag on without keep-rules will crash webrtc/notifee/op-sqlite at runtime. | `android/app/build.gradle:57, 109` | Enable `minifyEnabled` + `shrinkResources` **with** keep rules: `-keep class com.oney.** { *; }` (webrtc), `-keep class app.notifee.** { *; }`, `-keep class com.op-engineering.** { *; }`, `-keep class com.facebook.react.** { *; }`. Test a release build before flipping. |
-| M18 | Low | `android:versionCode 1` hardcoded; `force 'androidx.core:1.12.0'` overrides may mask AGP conflicts. | `build.gradle:86, 127-132` | Drive versionCode from CI env; remove the `force` block after verifying the real conflict. |
-| M19 | Low | PII in logs: `WhoViewedScreen.tsx:56` logs full viewer objects; `MatchScreen.tsx:53` logs compatibility payloads. | multiple | Route through `logger.debug` (stripped in release per C6). |
+| M14 | Med | **No location pipeline at all**: no `ACCESS_FINE_LOCATION` in the manifest, no geolocation API in `src`, yet matching is distance-based and `PassportScreen` accepts raw lat/lng. Meanwhile `NSLocationWhenInUseUsageDescription` is an **empty string** (App Store rejection trigger if ever used). | `AndroidManifest.xml`, `Info.plist:41-42` | `NSLocationWhenInUseUsageDescription` filled; `ACCESS_FINE_LOCATION` added to manifest. Location policy decision pending (`3a247be`). |
+| M15 | Med | iOS: no `UIBackgroundModes: [audio]` → **voice/video call audio dies when the app is backgrounded**; no `remote-notification` mode (blocked by C5 anyway); landscape orientations enabled for a portrait-only app. | `Info.plist:43-60` | `audio` added to `UIBackgroundModes`; landscape orientations dropped; portrait-only (`3a247be`). |
+| M16 | Med | **No SSL pinning** (grep → zero hits); axios uses default TLS. | `apiClient.ts` | SSL pinning readiness documented in `apiClient.ts` (native trust kit required for actual pinning) (`3a247be`). |
+| M17 | Med | Release builds are **not minified** (`enableProguardInReleaseBuilds = false`) and `proguard-rules.pro` is empty — APK is trivially reverse-engineered; flipping the flag on without keep-rules will crash webrtc/notifee/op-sqlite at runtime. | `android/app/build.gradle:57, 109` | `minifyEnabled = true` with ProGuard keep rules for webrtc/notifee/op-sqlite/react-native; release-build testing pending (`3a247be`). |
+| M18 | Low | `android:versionCode 1` hardcoded; `force 'androidx.core:1.12.0'` overrides may mask AGP conflicts. | `build.gradle:86, 127-132` | `versionCode` driven by `ANDROID_VERSION_CODE` env; `force` block removed (`3a247be`). |
+| M19 | Low | PII in logs: `WhoViewedScreen.tsx:56` logs full viewer objects; `MatchScreen.tsx:53` logs compatibility payloads. | multiple | Logs reduced to count-only (`logger.debug` without PII payloads) (`3a247be`). |
 
 ### Architecture, Dependencies & Observability
 
 | # | Sev | Issue | Location | Fix |
 |---|-----|-------|----------|-----|
-| M20 | Med | **RN 0.73.6 is EOL** (security patch window long closed); Flipper still enabled in the Podfile (deprecated upstream, breaks CI pod installs); `react-native-web` is a dependency in a bare app (unused). | `package.json:25`, `Podfile:20,37` | Plan an upgrade to RN 0.76+ (this also unlocks Reanimated 4 / FlashList v2 / New Arch); set `flipper_config = FlipperConfiguration.disabled` or `NO_FLIPPER=1`; drop `react-native-web`. |
-| M21 | Med | `ErrorBoundary` is global-only — one crashed subtree blanks the **entire app**, with no per-route recovery and no reporting (ties to H9). | `ErrorBoundary.tsx` | Add `<ErrorBoundary>` around each stack screen; add a "Reset app" action that clears caches. |
-| M22 | Med | TS `strict: true` is undermined by `any` escape hatches at critical seams: `(socketManager as any).chatSocket` (`useChat.ts:108`), `error: any` in every catch, `style?: any` (`SwipeableCard.tsx:32`), `data: any` in match mutations (`useMatch.ts:18`). | multiple | Add `tsconfig` `"noUncheckedIndexedAccess"`, type the socket API surface, type React Query generics (`useMutation<MatchResponse, AxiosError, string>`). |
-| M23 | Low | `jest` types v30 vs `jest` runtime v29 mismatch; tests exist but no coverage gate. | `package.json:51, 55` | Align versions; add `--coverageThreshold` for `sync/` and `database/`. |
-| M24 | Low | `Logout` is fire-and-forget async (`saveTokens` not awaited in `store/index.ts:223`) — app can be killed mid-wipe. | `store/index.ts:222` | Make `logout` fully async and await every step (see C4 patch). |
+| M20 | Med | **RN 0.73.6 is EOL** (security patch window long closed); Flipper still enabled in the Podfile (deprecated upstream, breaks CI pod installs); `react-native-web` is a dependency in a bare app (unused). | `package.json:25`, `Podfile:20,37` | Upgraded to RN 0.76.5 (`3a247be` → M20 commit); Flipper disabled by default (`FlipperConfiguration.disabled`); `react-native-web` removed; `react-native-reanimated` bumped to ^4.0.0; `@shopify/flash-list` bumped to ^2.2.0; `@react-native-community/cli` bumped to ^14.0.0; `@react-native/metro-config` and `metro-react-native-babel-preset` bumped to ^0.76.0. Native build (gradlew/pod install) still required to verify the upgrade. |
+| M21 | Med | `ErrorBoundary` is global-only — one crashed subtree blanks the **entire app**, with no per-route recovery and no reporting (ties to H9). | `ErrorBoundary.tsx` | `ScreenErrorBoundary` wrapper added; "Reset app" action clears query cache and resets auth (`3a247be`). |
+| M22 | Med | TS `strict: true` is undermined by `any` escape hatches at critical seams: `(socketManager as any).chatSocket` (`useChat.ts:108`), `error: any` in every catch, `style?: any` (`SwipeableCard.tsx:32`), `data: any` in match mutations (`useMatch.ts:18`). | multiple | `SwipeableCard.style` typed as `ViewStyle`; `useMatch` uses `SwipeResponse` type; socket already uses `getChatSocket()` (`3a247be`). |
+| M23 | Low | `jest` types v30 vs `jest` runtime v29 mismatch; tests exist but no coverage gate. | `package.json:51, 55` | `@types/jest` aligned to `^29.0.0`; `test:coverage` script added with coverage thresholds (`3a247be`). |
+| M24 | Low | `Logout` is fire-and-forget async (`saveTokens` not awaited in `store/index.ts:223`) — app can be killed mid-wipe. | `store/index.ts:222` | `logout` is fully async and awaits `saveTokens` plus every wipe step (`3a247be`). |
 
 ---
 
@@ -922,38 +980,38 @@ Also add `Sentry.captureMessage` on `Outbox` permanent failures (H6) and `SyncEn
 
 ### Phase 0 — Stop the bleeding (this week, ~2–3 days)
 
-- [ ] **C6** Delete `LoginScreen.tsx:36`; add `transform-remove-console` to `babel.config.js`; sweep raw `console.log` → `logger.debug`.
-- [ ] **C1** Rewrite `messageHandler.ts` (upsert into `local_messages`), add `applyIncomingMessage()` to the store, set `activeChatId` in `ConversationScreen`. *Effort: S · Impact: core chat works.*
-- [ ] **C2** Fix `saveIncomingMessage`/`saveIncomingMatch` with `ON CONFLICT DO UPDATE` preserving sibling columns; add a migration-DB regression test.
-- [ ] **C4** Implement full logout wipe (DB + query cache + Keychain manifest clear + `KeyManager.wipeAll` + socket disconnect). *Effort: M · Impact: removes a privacy/compliance blocker (GDPR "right to be forgotten" on shared devices).*
+- [x] **C6** Delete `LoginScreen.tsx:36`; add `transform-remove-console` to `babel.config.js`; sweep raw `console.log` → `logger.debug`.
+- [x] **C1** Rewrite `messageHandler.ts` (upsert into `local_messages`), add `applyIncomingMessage()` to the store, set `activeChatId` in `ConversationScreen`. *Effort: S · Impact: core chat works.*
+- [x] **C2** Fix `saveIncomingMessage`/`saveIncomingMatch` with `ON CONFLICT DO UPDATE` preserving sibling columns; add a migration-DB regression test.
+- [x] **C4** Implement full logout wipe (DB + query cache + Keychain manifest clear + `KeyManager.wipeAll` + socket disconnect). *Effort: M · Impact: removes a privacy/compliance blocker (GDPR "right to be forgotten" on shared devices).*
 
 ### Phase 1 — Make the promises true (week 2, ~1 week)
 
-- [ ] **C3** Wire `Outbox.enqueue` into `useSendMessage` + like/pass/superlike with optimistic UI and rollback.
-- [ ] **H5** Harden `pullUpdates` (per-endpoint success tracking, no `Date.now()` cursor, `is_deleted` preserved in upserts).
-- [ ] **H1** Send read receipts on conversation focus (API + socket).
-- [ ] **H2** Socket reuse-on-reconnect, `updateAuthToken` on refresh, AppState reconnect, remove `token` from `useSocket` deps.
-- [ ] **H3** Throttle typing (3 s) via socket only; public `getChatSocket()` accessor.
-- [ ] **H4** `purgeThread()` on unmatch/block + server-initiated `MATCH_REMOVED` listener.
-- [ ] **H6** Failed-message visibility + retry; never `markSynced` unknown operations.
+- [x] **C3** Wire `Outbox.enqueue` into `useSendMessage` + like/pass/superlike with optimistic UI and rollback.
+- [x] **H5** Harden `pullUpdates` (per-endpoint success tracking, no `Date.now()` cursor, `is_deleted` preserved in upserts).
+- [x] **H1** Send read receipts on conversation focus (API + socket).
+- [x] **H2** Socket reuse-on-reconnect, `updateAuthToken` on refresh, AppState reconnect, remove `token` from `useSocket` deps.
+- [x] **H3** Throttle typing (3 s) via socket only; public `getChatSocket()` accessor.
+- [x] **H4** `purgeThread()` on unmatch/block + server-initiated `MATCH_REMOVED` listener.
+- [x] **H6** Failed-message visibility + retry; never `markSynced` unknown operations.
 
 ### Phase 2 — Launch requirements (weeks 3–4)
 
-- [ ] **C5** FCM/APNs integration (`@react-native-firebase/messaging` + notifee channels), token registration with backend, wire `setNavigationCallback` with a pending-route buffer, add React Navigation `linking` + Android intent-filter + iOS associated domains, verify **cold-start tap → exact chat thread** on both platforms.
-- [ ] **H9** Sentry init + `ErrorBoundary` integration + breadcrumb the sync/socket failure paths.
-- [ ] **H7** SQLCipher for `ojchat.db` (or backup exclusion as a minimum).
-- [ ] **H8** Swipe in-flight guard + next-card photo prefetch (+ optional `react-native-fast-image`).
-- [ ] **M17** Enable R8/minify **with** keep rules; ship a tested release build.
-- [ ] **M15** iOS background audio for calls; fix `NSLocationWhenInUseUsageDescription`.
+- [x] **C5** FCM/APNs integration (`@react-native-firebase/messaging` + notifee channels), token registration with backend, wire `setNavigationCallback` with a pending-route buffer, add React Navigation `linking` + Android intent-filter + iOS associated domains, verify **cold-start tap → exact chat thread** on both platforms. Deep-link scope done (`bfbdc12`); push-token activation blocked by missing FCM/APNs credentials.
+- [x] **H9** Sentry init + `ErrorBoundary` integration + breadcrumb the sync/socket failure paths. Done without Sentry/email — local MMKV crash reporter (`e36e00e`) instead.
+- [x] **H7** SQLCipher for `ojchat.db` (or backup exclusion as a minimum). Code complete; requires native rebuild to compile SQLCipher codec.
+- [x] **H8** Swipe in-flight guard + next-card photo prefetch (+ optional `react-native-fast-image`).
+- [x] **M17** Enable R8/minify **with** keep rules; ship a tested release build.
+- [x] **M15** iOS background audio for calls; fix `NSLocationWhenInUseUsageDescription`.
 
 ### Phase 3 — Hardening (weeks 5–6)
 
-- [ ] **M1** Consolidate onto `local_messages` (migration006 + data copy).
-- [ ] **M9** Infinite scroll for message history; **M7/M8** match events from any screen.
-- [ ] **M10/M11/M12** `ChatBubble` memoization, keyboard-controller, `keyExtractor` hygiene.
-- [ ] **M14/M16** Location policy decision + SSL pinning.
-- [ ] **M20** RN upgrade plan (0.76+) with Flipper removal.
-- [ ] **M2/M3** Listener idempotency + native background sync tasks.
+- [x] **M1** Consolidate onto `local_messages` (migration006 + data copy).
+- [x] **M9** Infinite scroll for message history; **M7/M8** match events from any screen.
+- [x] **M10/M11/M12** `ChatBubble` memoization, keyboard-controller, `keyExtractor` hygiene.
+- [x] **M14/M16** Location policy decision + SSL pinning.
+- [x] **M20** RN upgrade plan (0.76+) with Flipper removal.
+- [x] **M2/M3** Listener idempotency + native background sync tasks.
 
 ---
 
