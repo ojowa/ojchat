@@ -25,6 +25,11 @@ interface SwipeableCardProps {
   onSuperLike?: () => void;
   onUndo?: () => void;
   /**
+   * True while a decision is in flight: the pan gesture and the action buttons
+   * are disabled so a double-tap cannot fire the same like twice (audit H8).
+   */
+  disabled?: boolean;
+  /**
    * Bump this to force the card back to its resting position — used when a
    * swipe request is rejected by the server and the card has to come back.
    */
@@ -48,6 +53,7 @@ export const SwipeableCard: React.FC<SwipeableCardProps> = ({
   onSwipeRight,
   onSuperLike,
   onUndo,
+  disabled,
   resetToken,
   style,
 }) => {
@@ -65,6 +71,9 @@ export const SwipeableCard: React.FC<SwipeableCardProps> = ({
   }, [profile?.id, resetToken, translateX, translateY]);
 
   const panGesture = Gesture.Pan()
+    // Hard-disable the gesture while a decision is in flight, so a second drag
+    // cannot start before the feed advances (audit H8).
+    .enabled(!disabled)
     .onUpdate((e) => {
       translateX.value = e.translationX;
       translateY.value = e.translationY * 0.3;
@@ -96,8 +105,7 @@ export const SwipeableCard: React.FC<SwipeableCardProps> = ({
   const primaryPhoto = photos.find((p) => p.isPrimary) || photos[0];
   // The backend sends a server-derived `age`; the exact date of birth is never
   // exposed for other users, so it is only a fallback for local/cached data.
-  const age =
-    profile?.age ?? (profile?.dateOfBirth ? calculateAge(profile.dateOfBirth) : null);
+  const age = profile?.age ?? (profile?.dateOfBirth ? calculateAge(profile.dateOfBirth) : null);
 
   return (
     <View style={[styles.wrapper, style]}>
@@ -160,22 +168,29 @@ export const SwipeableCard: React.FC<SwipeableCardProps> = ({
           <Ionicons name="arrow-undo" size={22} color={colors.warning} />
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.actionButton, styles.passButton]}
+          style={[styles.actionButton, styles.passButton, disabled && styles.actionButtonDisabled]}
           onPress={onSwipeLeft}
+          disabled={disabled}
           activeOpacity={0.7}
         >
           <Ionicons name="close" size={28} color={colors.error} />
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.actionButton, styles.superLikeButton]}
+          style={[
+            styles.actionButton,
+            styles.superLikeButton,
+            disabled && styles.actionButtonDisabled,
+          ]}
           onPress={onSuperLike}
+          disabled={disabled}
           activeOpacity={0.7}
         >
           <Ionicons name="star" size={24} color={colors.primary} />
         </TouchableOpacity>
         <TouchableOpacity
-          style={[styles.actionButton, styles.likeButton]}
+          style={[styles.actionButton, styles.likeButton, disabled && styles.actionButtonDisabled]}
           onPress={onSwipeRight}
+          disabled={disabled}
           activeOpacity={0.7}
         >
           <Ionicons name="heart" size={24} color={colors.white} />
@@ -249,6 +264,7 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
     elevation: 3,
   },
+  actionButtonDisabled: { opacity: 0.45 },
   undoButton: {
     borderColor: colors.warning,
   },

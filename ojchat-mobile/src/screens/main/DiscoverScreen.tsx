@@ -1,5 +1,14 @@
-import React, { useState, useCallback, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, RefreshControl, TouchableOpacity, Alert } from 'react-native';
+import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import {
+  View,
+  Text,
+  Image,
+  StyleSheet,
+  ScrollView,
+  RefreshControl,
+  TouchableOpacity,
+  Alert,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import {
@@ -50,16 +59,53 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
    * otherwise they are left staring at an empty screen.
    */
   const onSwipeError = useCallback((error: any) => {
-    const message =
-      error?.response?.data?.message || 'Something went wrong. Please try again.';
+    const message = error?.response?.data?.message || 'Something went wrong. Please try again.';
     setResetToken((token) => token + 1);
     Alert.alert('Unable to swipe', Array.isArray(message) ? message.join('\n') : message);
   }, []);
 
-  // Backend can return candidates with profile: null (user has no profile row)
-  const profiles = (data?.candidates || []).filter(
-    (c): c is MatchFeedItem & { profile: Profile } => c.profile != null,
+  // Backend can return candidates with profile: null (user has no profile row).
+  // Memoized so the prefetch effect below only re-runs when the feed changes,
+  // not on every render.
+  const profiles = useMemo(
+    () =>
+      (data?.candidates || []).filter(
+        (c): c is MatchFeedItem & { profile: Profile } => c.profile != null,
+      ),
+    [data?.candidates],
   );
+
+  // One decision at a time. The feed refetch kicked off by a swipe is async
+  // (staleTime 60000, invalidation resolves later), so for a few hundred ms
+  // the same profile is still on top — without this guard a fast double-tap
+  // fires two likes for the same user (audit H8).
+  const targetId = profiles[0]?.user.id ?? '';
+  const isSwiping = likeMutation.isPending || passMutation.isPending || superLikeMutation.isPending;
+
+  const onPass = useCallback(() => {
+    if (isSwiping || !targetId) return;
+    passMutation.mutate(targetId, { onError: onSwipeError });
+  }, [isSwiping, passMutation, targetId, onSwipeError]);
+
+  const onLike = useCallback(() => {
+    if (isSwiping || !targetId) return;
+    likeMutation.mutate(targetId, { onError: onSwipeError });
+  }, [isSwiping, likeMutation, targetId, onSwipeError]);
+
+  const onSuperLike = useCallback(() => {
+    if (isSwiping || !targetId) return;
+    superLikeMutation.mutate(targetId, { onError: onSwipeError });
+  }, [isSwiping, superLikeMutation, targetId, onSwipeError]);
+
+  // Warm the next two cards' primary photos so the first swipe after a feed
+  // load doesn't stall on network + decode (audit H8).
+  useEffect(() => {
+    profiles.slice(1, 3).forEach((candidate) => {
+      const photo =
+        candidate.profile.photos.find((p) => p.isPrimary) || candidate.profile.photos[0];
+      if (photo?.url) Image.prefetch(photo.url).catch(() => undefined);
+    });
+  }, [profiles]);
 
   useEffect(() => {
     if (pendingNewMatch && navigation) {
@@ -153,12 +199,11 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
         <SwipeableCard
           profile={profiles[0].profile}
           compatibilityScore={profiles[0].overallScore || profiles[0].compatibility?.overallScore}
+          disabled={isSwiping}
           resetToken={resetToken}
-          onSwipeLeft={() => passMutation.mutate(profiles[0].user.id, { onError: onSwipeError })}
-          onSwipeRight={() => likeMutation.mutate(profiles[0].user.id, { onError: onSwipeError })}
-          onSuperLike={() =>
-            superLikeMutation.mutate(profiles[0].user.id, { onError: onSwipeError })
-          }
+          onSwipeLeft={onPass}
+          onSwipeRight={onLike}
+          onSuperLike={onSuperLike}
           onUndo={() => undoMutation.mutate()}
         />
       </View>
