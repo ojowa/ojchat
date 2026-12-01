@@ -7,20 +7,15 @@ import {
   MessageBody,
   ConnectedSocket,
 } from '@nestjs/websockets';
-import { Logger, UnauthorizedException } from '@nestjs/common';
+import { Logger } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import * as jwt from 'jsonwebtoken';
-
-interface ChatRoom {
-  conversationId: string;
-  userIds: string[];
-}
 
 @WebSocketGateway({ cors: { origin: '*' }, namespace: '/chat' })
 export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer() server: Server;
   private readonly logger = new Logger(ChatGateway.name);
-  private userSockets = new Map<string, string>(); // userId -> socketId
+  private userSockets = new Map<string, Set<string>>(); // userId -> Set<socketId>
   private conversationRooms = new Map<string, Set<string>>(); // conversationId -> Set<socketId>
 
   handleConnection(client: Socket) {
@@ -47,7 +42,9 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     if (userId) {
-      this.userSockets.set(userId, client.id);
+      const sockets = this.userSockets.get(userId) ?? new Set<string>();
+      sockets.add(client.id);
+      this.userSockets.set(userId, sockets);
       client.data.userId = userId;
       this.logger.log(`Chat client connected: ${client.id} (user: ${userId})`);
     } else {
@@ -58,7 +55,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   handleDisconnect(client: Socket) {
     const userId = client.data.userId as string;
     if (userId) {
-      this.userSockets.delete(userId);
+      const sockets = this.userSockets.get(userId);
+      if (sockets) {
+        sockets.delete(client.id);
+        if (sockets.size === 0) {
+          this.userSockets.delete(userId);
+        }
+      }
       // Leave all conversation rooms
       for (const [convId, socketIds] of this.conversationRooms.entries()) {
         socketIds.delete(client.id);
@@ -73,38 +76,47 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('message.sent')
   handleMessageSent(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { conversationId: string; messageId: string; senderId: string; recipientId: string; content: string; type: string },
+    @MessageBody()
+    data: {
+      conversationId: string;
+      messageId: string;
+      senderId: string;
+      recipientId: string;
+      content: string;
+      type: string;
+    },
   ) {
     const userId = client.data.userId as string;
     if (!userId || userId !== data.senderId) return;
+
+    const payload = {
+      conversationId: data.conversationId,
+      messageId: data.messageId,
+      senderId: data.senderId,
+      content: data.content,
+      type: data.type,
+      createdAt: new Date().toISOString(),
+    };
+    const emittedSocketIds = new Set<string>();
 
     const room = this.conversationRooms.get(data.conversationId);
     if (room) {
       for (const socketId of room) {
         if (socketId !== client.id) {
-          this.server.to(socketId).emit('message.received', {
-            conversationId: data.conversationId,
-            messageId: data.messageId,
-            senderId: data.senderId,
-            content: data.content,
-            type: data.type,
-            createdAt: new Date().toISOString(),
-          });
+          emittedSocketIds.add(socketId);
+          this.server.to(socketId).emit('message.received', payload);
         }
       }
     }
 
-    // Notify recipient if online
-    const recipientSocketId = this.userSockets.get(data.recipientId);
-    if (recipientSocketId) {
-      this.server.to(recipientSocketId).emit('message.received', {
-        conversationId: data.conversationId,
-        messageId: data.messageId,
-        senderId: data.senderId,
-        content: data.content,
-        type: data.type,
-        createdAt: new Date().toISOString(),
-      });
+    // Notify every socket belonging to the recipient if online.
+    const recipientSockets = this.userSockets.get(data.recipientId);
+    if (recipientSockets) {
+      for (const socketId of recipientSockets) {
+        if (!emittedSocketIds.has(socketId)) {
+          this.server.to(socketId).emit('message.received', payload);
+        }
+      }
     }
 
     this.logger.log(`Message sent: ${data.messageId} in ${data.conversationId}`);
@@ -221,8 +233,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   sendToUser(userId: string, event: string, data: any) {
-    const socketId = this.userSockets.get(userId);
-    if (socketId) {
+    if (!this.server) return;
+    const sockets = this.userSockets.get(userId);
+    if (!sockets) return;
+
+    for (const socketId of sockets) {
       this.server.to(socketId).emit(event, data);
     }
   }

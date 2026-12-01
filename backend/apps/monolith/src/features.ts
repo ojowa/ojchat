@@ -32,6 +32,7 @@ import { OutboxCronService } from './modules/matching/crons/outbox-cron.service'
 import { ChatController } from './modules/chat/chat.controller';
 import { ChatService } from './modules/chat/chat.service';
 import { ChatGateway } from './modules/chat/chat.gateway';
+import { ChatEventsHandler } from './modules/chat/chat-events.handler';
 
 // calls
 import { CallsController } from './modules/calls/calls.controller';
@@ -111,7 +112,7 @@ export class MatchingFeatureModule {}
 
 @Module({
   controllers: [ChatController],
-  providers: [ChatService, ChatGateway],
+  providers: [ChatService, ChatGateway, ChatEventsHandler],
 })
 export class ChatFeatureModule {}
 

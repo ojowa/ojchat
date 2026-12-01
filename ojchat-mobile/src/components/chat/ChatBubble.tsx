@@ -55,7 +55,7 @@ export const ChatBubble: React.FC<ChatBubbleProps> = ({
     if (message.type === 'gif' && message.content.startsWith('http')) {
       return <Image source={{ uri: message.content }} style={styles.image} resizeMode="cover" />;
     }
-    if (message.type === 'voice') {
+    if (message.type === 'voice' || message.type === 'audio') {
       const audioUrl = message.mediaUrl || message.content;
       return <VoiceMessage url={audioUrl} duration={message.duration} isOwn={isOwn} />;
     }

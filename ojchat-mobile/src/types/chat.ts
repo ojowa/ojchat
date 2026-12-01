@@ -14,7 +14,7 @@ export interface Message {
   conversationId: string;
   senderId: string;
   content: string;
-  type: 'text' | 'image' | 'voice' | 'video' | 'gif' | 'call';
+  type: 'text' | 'image' | 'voice' | 'audio' | 'video' | 'gif' | 'call';
   status: 'pending' | 'sent' | 'delivered' | 'read';
   mediaUrl?: string;
   duration?: number;

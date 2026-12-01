@@ -52,6 +52,7 @@ interface AppState {
   setActiveChatId: (id: string | null) => void;
   updateUnreadCount: (conversationId: string, count: number) => void;
   incrementUnread: (conversationId: string) => void;
+  syncUnreadCounts: (counts: Record<string, number>) => void;
   addMessage: (message: Message) => void;
   updateMessage: (id: string, data: Partial<Message>) => void;
   removeMessage: (id: string) => void;
@@ -112,11 +113,16 @@ const appPersistStorage = {
   },
 };
 
+interface MessagesCacheData {
+  messages?: Message[];
+  [key: string]: unknown;
+}
+
 function patchMessagesCache(id: string, patch: Partial<Message> | null) {
   if (!queryClientRef) return;
   const queries = queryClientRef.getQueryCache().findAll({ queryKey: ['messages'] });
   for (const q of queries) {
-    const data = q.state.data as { messages?: Message[] } | undefined;
+    const data = q.state.data as MessagesCacheData | undefined;
     if (!data?.messages) continue;
     const messages = data.messages;
     if (patch === null) {
@@ -138,6 +144,38 @@ function patchMessagesCache(id: string, patch: Partial<Message> | null) {
       }
     }
   }
+}
+
+/**
+ * Applies a socket-delivered message to every cached page for its conversation.
+ * Any in-flight REST request is cancelled first so a stale response cannot
+ * overwrite the realtime message. Conversation unread counts are reconciled
+ * from the server by the conversations query.
+ */
+export async function applyIncomingMessage(message: Message): Promise<void> {
+  const client = queryClientRef;
+  if (!client) return;
+
+  try {
+    await client.cancelQueries({ queryKey: ['messages', message.conversationId] });
+  } catch {
+    // A failed cancellation must not prevent the socket message from rendering.
+  }
+
+  const queries = client
+    .getQueryCache()
+    .findAll({ queryKey: ['messages', message.conversationId] });
+
+  for (const query of queries) {
+    client.setQueryData<MessagesCacheData>(query.queryKey, (current) => {
+      if (!current) return { messages: [message] };
+      if (!current.messages) return { ...current, messages: [message] };
+      if (current.messages.some((m) => m.id === message.id)) return current;
+      return { ...current, messages: [message, ...current.messages] };
+    });
+  }
+
+  client.invalidateQueries({ queryKey: ['conversations'] });
 }
 
 export const useAppStore = create<AppState>()(
@@ -177,6 +215,21 @@ export const useAppStore = create<AppState>()(
           set((state) => {
             const current = state.unreadCounts[conversationId] || 0;
             const unreadCounts = { ...state.unreadCounts, [conversationId]: current + 1 };
+            return {
+              unreadCounts,
+              totalUnread: Object.values(unreadCounts).reduce((a, b) => a + b, 0),
+            };
+          }),
+        syncUnreadCounts: (counts) =>
+          set((state) => {
+            const unreadCounts = { ...state.unreadCounts };
+            for (const [conversationId, count] of Object.entries(counts)) {
+              if (count > 0) {
+                unreadCounts[conversationId] = count;
+              } else {
+                delete unreadCounts[conversationId];
+              }
+            }
             return {
               unreadCounts,
               totalUnread: Object.values(unreadCounts).reduce((a, b) => a + b, 0),
@@ -226,6 +279,9 @@ export const useAppStore = create<AppState>()(
             token: null,
             refreshToken: null,
             isAuthenticated: false,
+            activeChatId: null,
+            unreadCounts: {},
+            totalUnread: 0,
             matches: [],
             pendingNewMatch: null,
           });

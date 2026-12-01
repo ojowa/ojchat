@@ -14,6 +14,7 @@ class SocketManager {
   private callsSocket: Socket | null = null;
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 10;
+  private activeConversationId: string | null = null;
   private messageHandler: MessageHandler;
   private typingHandler: TypingHandler;
   private presenceHandler: PresenceHandler;
@@ -84,6 +85,11 @@ class SocketManager {
     this.chatSocket.on('connect', () => {
       this.reconnectAttempts = 0;
       useAppStore.getState().setOnline(true);
+      if (this.activeConversationId) {
+        this.chatSocket?.emit(SOCKET_EVENTS.CONVERSATION_JOIN, {
+          conversationId: this.activeConversationId,
+        });
+      }
     });
     this.chatSocket.on('disconnect', (reason) => {
       useAppStore.getState().setOnline(false);
@@ -116,8 +122,16 @@ class SocketManager {
     else socket.emit(event, data);
   }
 
-  sendMessage(conversationId: string, content: string, type = 'text'): void {
-    this.emit(SOCKET_EVENTS.MESSAGE_SENT, { conversationId, content, type });
+  joinConversation(conversationId: string): void {
+    this.activeConversationId = conversationId;
+    this.emit(SOCKET_EVENTS.CONVERSATION_JOIN, { conversationId });
+  }
+
+  leaveConversation(conversationId: string): void {
+    if (this.activeConversationId === conversationId) {
+      this.activeConversationId = null;
+    }
+    this.emit(SOCKET_EVENTS.CONVERSATION_LEAVE, { conversationId });
   }
 
   sendTypingStart(conversationId: string): void {
@@ -128,8 +142,15 @@ class SocketManager {
     this.emit(SOCKET_EVENTS.TYPING_STOP, { conversationId });
   }
 
-  markRead(conversationId: string, lastMessageId: string): void {
-    this.emit(SOCKET_EVENTS.MESSAGE_READ, { conversationId, lastMessageId });
+  markRead(conversationId: string, messageId: string): void {
+    const userId = useAppStore.getState().user?.id;
+    if (!userId) return;
+
+    this.emit(SOCKET_EVENTS.MESSAGE_READ, {
+      conversationId,
+      messageId,
+      userId,
+    });
   }
 
   rejectCall(callId: string): void {

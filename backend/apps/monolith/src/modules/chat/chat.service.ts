@@ -13,6 +13,7 @@ import {
   Subscription,
   Plan,
 } from '@app/common/entities';
+import { CHAT_MESSAGE_SENT_EVENT, ChatMessageSentEvent } from './chat.events';
 
 @Injectable()
 export class ChatService {
@@ -166,7 +167,7 @@ export class ChatService {
       senderId: userId,
       content: data.content,
       type: data.type || 'text',
-      mediaUrl: ['voice', 'video', 'gif'].includes(data.type)
+      mediaUrl: ['voice', 'audio', 'video', 'gif'].includes(data.type)
         ? data.mediaUrl || data.content
         : undefined,
       duration: data.duration || null,
@@ -176,11 +177,22 @@ export class ChatService {
       { conversationId, userId: { not: userId } as any },
       { unreadCount: () => '"unreadCount" + 1' },
     );
-    this.eventEmitter.emit('chat.message_sent', { conversationId, message: saved });
 
     const otherParticipants = await this.partRepo.find({
       where: { conversationId },
     });
+    const recipientIds = [
+      ...new Set(
+        otherParticipants.map((participant) => participant.userId).filter((id) => id !== userId),
+      ),
+    ];
+    const messageSentEvent: ChatMessageSentEvent = {
+      conversationId,
+      message: saved,
+      recipientIds,
+    };
+    this.eventEmitter.emit(CHAT_MESSAGE_SENT_EVENT, messageSentEvent);
+
     const sender = await this.userRepo.findOne({ where: { id: userId } });
     for (const p of otherParticipants) {
       if (p.userId !== userId) {

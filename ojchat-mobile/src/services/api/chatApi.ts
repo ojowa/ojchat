@@ -2,12 +2,12 @@ import { apiClient } from './apiClient';
 import { ENDPOINTS } from '../../constants/endpoints';
 import { Conversation, Message } from '../../types/chat';
 
-interface MessagesResponse {
+export interface MessagesResponse {
   messages: Message[];
   meta: { page: number; limit: number; hasMore: boolean };
 }
 
-interface ConversationsResponse {
+export interface ConversationsResponse {
   conversations: Conversation[];
   meta: { page: number; limit: number; hasMore: boolean };
 }

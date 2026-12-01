@@ -11,6 +11,7 @@ import {
   Alert,
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
+import { useFocusEffect, useIsFocused } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { RootStackScreenProps } from '../../navigation/types';
 import {
@@ -19,6 +20,7 @@ import {
   useDeleteMessage,
   useReactToMessage,
   useTypingIndicator,
+  useMarkAsRead,
 } from '../../hooks/useChat';
 import { useEnsureConversation } from '../../hooks/useEnsureConversation';
 import { chatApi } from '../../services/api/chatApi';
@@ -35,6 +37,7 @@ import { borderRadius } from '../../theme/borderRadius';
 import { Message, CallEvent } from '../../types/chat';
 import { apiClient } from '../../services/api/apiClient';
 import { matchApi } from '../../services/api/matchApi';
+import SocketManager from '../../socket/SocketManager';
 import { logger } from '../../utils/logger';
 
 type FeedItem =
@@ -83,6 +86,25 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     otherAvatar,
   } = route.params || {};
   const [conversationId, setConversationId] = useState<string | undefined>(routeConversationId);
+  const setActiveChatId = useAppStore((s) => s.setActiveChatId);
+  const socketManager = SocketManager.getInstance();
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!conversationId) return;
+
+      setActiveChatId(conversationId);
+      socketManager.joinConversation(conversationId);
+      return () => {
+        socketManager.leaveConversation(conversationId);
+        // Do not clear a newer conversation that has already claimed focus.
+        if (useAppStore.getState().activeChatId === conversationId) {
+          setActiveChatId(null);
+        }
+      };
+    }, [conversationId, setActiveChatId, socketManager]),
+  );
+
   const { height: screenHeight } = useWindowDimensions();
   const keyboardOffset = Math.round(screenHeight * 0.1);
   const { data, isLoading, isError, refetch } = useMessages(conversationId);
@@ -99,6 +121,18 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     isEnsuring: isCreatingConversation,
     error: conversationError,
   } = useEnsureConversation();
+  const isFocused = useIsFocused();
+  const { mutate: markAsReadMutate } = useMarkAsRead(conversationId ?? '');
+  const lastMessageId = data?.messages?.[0]?.id;
+
+  useEffect(() => {
+    if (!isFocused || !conversationId) return;
+
+    markAsReadMutate();
+    if (lastMessageId) {
+      socketManager.markRead(conversationId, lastMessageId);
+    }
+  }, [isFocused, conversationId, lastMessageId, markAsReadMutate, socketManager]);
 
   useEffect(() => {
     if (conversationId || !otherUserId) return;

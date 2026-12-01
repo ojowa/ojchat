@@ -1,15 +1,33 @@
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { SOCKET_EVENTS } from '../constants/socketEvents';
-import { chatApi } from '../services/api/chatApi';
+import { LocalMessageRepository } from '../database/repositories/localMessageRepository';
+import { chatApi, ConversationsResponse } from '../services/api/chatApi';
+import { useAppStore } from '../store';
 import SocketManager from '../socket/SocketManager';
+import { logger } from '../utils/logger';
 
 export function useConversations(page = 1) {
-  return useQuery({
+  const query = useQuery({
     queryKey: ['conversations', page],
     queryFn: () => chatApi.getConversations(page),
     staleTime: 30000,
   });
+  const syncUnreadCounts = useAppStore((state) => state.syncUnreadCounts);
+  const isAuthenticated = useAppStore((state) => state.isAuthenticated);
+
+  useEffect(() => {
+    const conversations = query.data?.conversations;
+    if (!isAuthenticated || !conversations) return;
+
+    syncUnreadCounts(
+      Object.fromEntries(
+        conversations.map((conversation) => [conversation.id, conversation.unreadCount || 0]),
+      ),
+    );
+  }, [query.data?.conversations, syncUnreadCounts, isAuthenticated]);
+
+  return query;
 }
 
 export function useMessages(conversationId: string | undefined, page = 1) {
@@ -72,8 +90,40 @@ export function useReactToMessage(conversationId: string | undefined) {
 }
 
 export function useMarkAsRead(conversationId: string) {
+  const queryClient = useQueryClient();
+
   return useMutation({
     mutationFn: () => chatApi.markAsRead(conversationId),
+    onMutate: () => {
+      useAppStore.getState().markMessagesRead(conversationId);
+      queryClient.setQueriesData<ConversationsResponse>(
+        { queryKey: ['conversations'] },
+        (current) => {
+          if (!current) return current;
+          return {
+            ...current,
+            conversations: current.conversations.map((conversation) =>
+              conversation.id === conversationId
+                ? { ...conversation, unreadCount: 0 }
+                : conversation,
+            ),
+          };
+        },
+      );
+
+      const currentUserId = useAppStore.getState().user?.id;
+      if (currentUserId) {
+        LocalMessageRepository.markConversationRead(conversationId, currentUserId).catch((error) =>
+          logger.warn('Failed to persist read state', {
+            conversationId,
+            message: error instanceof Error ? error.message : String(error),
+          }),
+        );
+      }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['conversations'] });
+    },
   });
 }
 

@@ -2,6 +2,7 @@ import React from 'react';
 import { Text } from 'react-native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useConversations } from '../hooks/useChat';
 import { DiscoverScreen } from '../screens/main/DiscoverScreen';
 import { MatchesScreen } from '../screens/main/MatchesScreen';
 import { ChatsScreen } from '../screens/main/ChatsScreen';
@@ -22,6 +23,10 @@ const TabIcon: React.FC<{ emoji: string; focused: boolean; color: string }> = ({
 export const MainTabNavigator: React.FC = () => {
   const totalUnread = useAppStore((s) => s.totalUnread);
   const insets = useSafeAreaInsets();
+
+  // Keep the conversations query mounted so socket events can refresh the
+  // server-authoritative unread counts even when the Chats tab is not visible.
+  useConversations();
   return (
     <Tab.Navigator
       screenOptions={{

@@ -6,6 +6,8 @@ export const SOCKET_EVENTS = {
   MESSAGE_REACTION: 'message.reaction',
   CONVERSATION_CREATED: 'conversation.created',
   CONVERSATION_UPDATED: 'conversation.updated',
+  CONVERSATION_JOIN: 'conversation.join',
+  CONVERSATION_LEAVE: 'conversation.leave',
   TYPING_START: 'typing.start',
   TYPING_STOP: 'typing.stop',
   USER_ONLINE: 'user.online',
