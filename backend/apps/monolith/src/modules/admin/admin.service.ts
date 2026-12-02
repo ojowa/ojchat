@@ -31,6 +31,7 @@ import {
 import * as bcrypt from 'bcryptjs';
 import * as jwt from 'jsonwebtoken';
 import { v4 as uuid } from 'uuid';
+import { UpdateMomentDto } from './dto/update-moment.dto';
 
 const JWT_SECRET = process.env.ADMIN_JWT_SECRET!;
 if (!JWT_SECRET) {
@@ -1063,6 +1064,19 @@ export class AdminService {
     await this.momentViewRepo.delete({ momentId });
     await this.momentRepo.softDelete(momentId);
     return { deleted: true };
+  }
+
+  async updateMoment(momentId: string, updates: UpdateMomentDto) {
+    const moment = await this.momentRepo.findOne({ where: { id: momentId, deletedAt: IsNull() } });
+    if (!moment) throw new NotFoundException('Moment not found');
+
+    const caption = updates.caption.trim();
+    if (!moment.mediaUrl && !caption) {
+      throw new BadRequestException('Text-only moments must retain a caption');
+    }
+
+    moment.caption = caption;
+    return this.momentRepo.save(moment);
   }
 
   async getMomentStats() {

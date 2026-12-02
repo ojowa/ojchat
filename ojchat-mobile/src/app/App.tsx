@@ -1,5 +1,6 @@
 import React from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
+import { AppState } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RootNavigator } from '../navigation/RootNavigator';
@@ -15,6 +16,14 @@ import { initMMKV } from '../services/storage/mmkvStorage';
 import { logger } from '../utils/logger';
 
 initMMKV();
+
+focusManager.setEventListener((setFocused) => {
+  setFocused(AppState.currentState === 'active');
+  const subscription = AppState.addEventListener('change', (state) => {
+    setFocused(state === 'active');
+  });
+  return () => subscription.remove();
+});
 
 const queryClient = new QueryClient({
   defaultOptions: {

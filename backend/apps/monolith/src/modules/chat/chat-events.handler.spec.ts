@@ -1,4 +1,5 @@
 import { Message } from '@app/common/entities';
+import { MOMENT_EVENTS } from '@app/common/constants';
 
 import { ChatEventsHandler } from './chat-events.handler';
 import { ChatGateway } from './chat.gateway';
@@ -73,6 +74,27 @@ describe('ChatEventsHandler', () => {
       matchId: 'match-1',
       conversationId: 'conversation-1',
       removedBy: 'user-1',
+    });
+  });
+
+  it('pushes new moments to each matched recipient', () => {
+    const sendToUser = jest.fn();
+    const handler = new ChatEventsHandler({ sendToUser } as unknown as ChatGateway);
+
+    handler.handleMomentCreated({
+      momentId: 'moment-1',
+      userId: 'owner-1',
+      recipientIds: ['match-1', 'match-2', 'match-1'],
+    });
+
+    expect(sendToUser).toHaveBeenCalledTimes(2);
+    expect(sendToUser).toHaveBeenNthCalledWith(1, 'match-1', MOMENT_EVENTS.CREATED, {
+      momentId: 'moment-1',
+      userId: 'owner-1',
+    });
+    expect(sendToUser).toHaveBeenNthCalledWith(2, 'match-2', MOMENT_EVENTS.CREATED, {
+      momentId: 'moment-1',
+      userId: 'owner-1',
     });
   });
 });

@@ -13,6 +13,7 @@ import { FakeProfileDetector } from './ai/fake-profile.detector';
 import { MatchingEnhancementService } from './matching-enhancement.service';
 import { DeckCacheService } from './deck-cache.service';
 import { OutboxService } from './outbox.service';
+import { MOMENT_EVENTS } from '@app/common/constants';
 import {
   Block,
   Boost,
@@ -1157,6 +1158,46 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       await service.undo(ACTOR_ID);
 
       expect(deckCache.invalidate).toHaveBeenCalledWith(ACTOR_ID);
+    });
+  });
+
+  describe('deleteMoment()', () => {
+    it('deletes moment views before soft deleting the moment', async () => {
+      const momentId = 'moment-1';
+      const deletionOrder: string[] = [];
+      repos.Moment.findOne.mockResolvedValue({ id: momentId, userId: ACTOR_ID });
+      repos.MomentView.delete = jest.fn(async () => {
+        deletionOrder.push('views');
+        return { affected: 1 };
+      });
+      repos.Moment.softDelete = jest.fn(async () => {
+        deletionOrder.push('moment');
+        return { affected: 1 };
+      });
+
+      await expect(service.deleteMoment(ACTOR_ID, momentId)).resolves.toEqual({ deleted: true });
+
+      expect(repos.MomentView.delete).toHaveBeenCalledWith({ momentId });
+      expect(deletionOrder).toEqual(['views', 'moment']);
+    });
+
+    describe('createMoment()', () => {
+      it('pushes a newly created moment to active matches once each', async () => {
+        repos.Match.find.mockResolvedValue([
+          { user1Id: ACTOR_ID, user2Id: TARGET_ID },
+          { user1Id: STRANGER_ID, user2Id: ACTOR_ID },
+          { user1Id: ACTOR_ID, user2Id: TARGET_ID },
+        ]);
+
+        const savedMoment = await service.createMoment(ACTOR_ID, 'https://cdn.example/moment.jpg');
+
+        expect(savedMoment.id).toBe('generated-id');
+        expect(eventEmitter.emit).toHaveBeenCalledWith(MOMENT_EVENTS.CREATED, {
+          momentId: 'generated-id',
+          userId: ACTOR_ID,
+          recipientIds: [TARGET_ID, STRANGER_ID],
+        });
+      });
     });
   });
 });

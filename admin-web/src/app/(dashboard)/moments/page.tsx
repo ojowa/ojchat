@@ -1,11 +1,12 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { Sparkles, Trash2, Eye, Clock, Image as ImageIcon, Video } from "lucide-react";
+import { Sparkles, Trash2, Eye, Clock, Image as ImageIcon, Video, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Loading } from "@/components/shared/loading";
 import { EmptyState } from "@/components/shared/empty-state";
@@ -16,7 +17,7 @@ import { api, formatApiError } from "@/lib/api";
 interface MomentRecord {
   id: string;
   userId: string;
-  mediaUrl: string;
+  mediaUrl: string | null;
   caption: string | null;
   mediaType: string;
   expiresAt: string;
@@ -42,6 +43,9 @@ export default function MomentsPage() {
   const [userIdFilter, setUserIdFilter] = useState("");
   const [deleteTarget, setDeleteTarget] = useState<MomentRecord | null>(null);
   const [deleteLoading, setDeleteLoading] = useState(false);
+  const [editTarget, setEditTarget] = useState<MomentRecord | null>(null);
+  const [editCaption, setEditCaption] = useState("");
+  const [editLoading, setEditLoading] = useState(false);
 
   const fetchMoments = (page = 1) => {
     setLoading(true);
@@ -74,6 +78,26 @@ export default function MomentsPage() {
       fetchStats();
     } catch (err) { alert(formatApiError(err, "Failed")); }
     finally { setDeleteLoading(false); }
+  };
+
+  const handleEdit = async () => {
+    if (!editTarget) return;
+    const caption = editCaption.trim();
+    if (!editTarget.mediaUrl && !caption) {
+      alert("Text-only moments must retain a caption.");
+      return;
+    }
+
+    setEditLoading(true);
+    try {
+      await api.put(`/admin/moments/${editTarget.id}`, { caption });
+      setEditTarget(null);
+      fetchMoments(meta.page);
+    } catch (err) {
+      alert(formatApiError(err, "Failed to update moment"));
+    } finally {
+      setEditLoading(false);
+    }
   };
 
   const formatDate = (d: string) => new Date(d).toLocaleString();
@@ -159,6 +183,17 @@ export default function MomentsPage() {
                       </div>
                     </div>
                     <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        setEditTarget(m);
+                        setEditCaption(m.caption || "");
+                      }}
+                    >
+                      <Pencil className="h-4 w-4" />
+                      <span className="ml-1">Edit caption</span>
+                    </Button>
+                    <Button
                       variant="destructive"
                       size="sm"
                       onClick={() => setDeleteTarget(m)}
@@ -188,6 +223,42 @@ export default function MomentsPage() {
             <Button variant="outline" onClick={() => setDeleteTarget(null)}>Cancel</Button>
             <Button variant="destructive" onClick={handleDelete} disabled={deleteLoading}>
               {deleteLoading ? "Deleting..." : "Delete"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={!!editTarget}
+        onOpenChange={(open) => {
+          if (!open && !editLoading) setEditTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Edit Moment Caption</DialogTitle>
+          </DialogHeader>
+          <Textarea
+            value={editCaption}
+            onChange={(event) => setEditCaption(event.target.value)}
+            maxLength={300}
+            aria-label="Moment caption"
+            placeholder="Enter a moderated caption..."
+          />
+          <p className="text-xs text-muted-foreground text-right">{editCaption.length}/300</p>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setEditTarget(null)}
+              disabled={editLoading}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleEdit}
+              disabled={editLoading || (!editTarget?.mediaUrl && !editCaption.trim())}
+            >
+              {editLoading ? "Saving..." : "Save caption"}
             </Button>
           </DialogFooter>
         </DialogContent>

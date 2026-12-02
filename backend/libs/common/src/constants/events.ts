@@ -34,6 +34,10 @@ export const MATCH_EVENTS = {
   MATCH_REMOVED: 'match.removed',
 } as const;
 
+export const MOMENT_EVENTS = {
+  CREATED: 'moment.created',
+} as const;
+
 export const CHAT_EVENTS = {
   MESSAGE_SENT: 'message.sent',
   MESSAGE_RECEIVED: 'message.received',

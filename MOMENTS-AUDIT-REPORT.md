@@ -290,16 +290,16 @@ The Moments feature (ephemeral social posts / stories, similar to Instagram Stor
 | 3 | **Mobile auto-view tracking** — `useViewMoment` fires automatically without explicit user action; should only fire on actual moment tap/view | Mobile |
 | 4 | **Backend inconsistent soft delete** — `matching.service.deleteMoment()` does not clean up `moment_views` rows while `admin.service.deleteMoment()` does both | Backend |
 
-### Medium
+### Medium — Fixed
 
 | # | Fix | Layer |
 |---|-----|-------|
-| 5 | **No socket push for new moments** — Users don't know when a match posts a moment without refreshing | Mobile + Backend |
-| 6 | **Admin can only delete, not edit** — No moderation beyond deletion | Admin-Web |
-| 7 | **Mobile `refetchInterval: 60000`** — Polls every minute even when backgrounded | Mobile |
+| 5 | **Socket push for new moments** — New moments are sent to active matches; the mobile app refreshes its feed and shows a toast | Mobile + Backend |
+| 6 | **Admin caption editing** — Admins can update a moment caption from the moderation page | Admin-Web + Backend |
+| 7 | **Background polling** — Moments polling pauses while the app is backgrounded | Mobile |
 
 ---
 
 ## 8. CONCLUSION
 
-The Moments feature is functionally complete with full CRUD operations across all three layers. However, before production launch, the **Critical** issues (media upload rollback and feed pagination) and **High** issues (auto-view tracking and inconsistent soft delete) should be addressed. The feature architecture is sound — REST-based with proper soft deletes, view tracking, rate limiting, toxicity scanning, and admin moderation — but needs hardening around reliability, real-time updates, and moderation capabilities.
+The Moments feature is functionally complete with full CRUD operations across all three layers. The critical, high, and medium findings listed in this audit have been addressed: media uploads are rolled back on failure, feeds are paginated, views require an explicit moment tap, both delete paths remove view records, matched users receive socket updates, admins can edit captions, and background polling pauses. The feature continues to use REST for CRUD, with authenticated Socket.IO events for real-time updates.

@@ -37,7 +37,7 @@ const MOMENTS_PAGE_SIZE = 20;
 
 const useMoments = () =>
   useInfiniteQuery<MomentFeedResponse>({
-    queryKey: ['moments'],
+    queryKey: ['moments', 'feed', 'paged'],
     queryFn: async ({ pageParam }) => {
       const { data } = await apiClient.get<MomentFeedResponse>(ENDPOINTS.MATCHING.MOMENTS, {
         params: { page: pageParam, limit: MOMENTS_PAGE_SIZE },
@@ -48,6 +48,7 @@ const useMoments = () =>
     getNextPageParam: (lastPage) =>
       lastPage.meta.page < lastPage.meta.totalPages ? lastPage.meta.page + 1 : undefined,
     refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
 const useCreateMoment = () =>
@@ -82,6 +83,7 @@ const useMyMoments = () =>
       return data?.moments ?? [];
     },
     refetchInterval: 60000,
+    refetchIntervalInBackground: false,
   });
 
 const isExpired = (expiresAt: string) => Date.now() > new Date(expiresAt).getTime();
@@ -122,7 +124,8 @@ const MomentCard: React.FC<{
   moment: Moment;
   isOwn: boolean;
   onDelete: () => void;
-}> = ({ moment, isOwn, onDelete }) => {
+  onView: () => void;
+}> = ({ moment, isOwn, onDelete, onView }) => {
   const expired = isExpired(moment.expiresAt);
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -140,7 +143,13 @@ const MomentCard: React.FC<{
   const displayAvatar = (moment as any).user?.avatarUrl || moment.userAvatar;
 
   return (
-    <View style={[styles.momentCard, expired && styles.momentCardExpired]}>
+    <TouchableOpacity
+      style={[styles.momentCard, expired && styles.momentCardExpired]}
+      onPress={onView}
+      activeOpacity={0.95}
+      accessibilityRole="button"
+      accessibilityLabel={`View ${displayName}'s moment`}
+    >
       {moment.mediaUrl && (
         <Image
           source={{ uri: moment.mediaUrl }}
@@ -182,7 +191,7 @@ const MomentCard: React.FC<{
           </View>
         )}
       </View>
-    </View>
+    </TouchableOpacity>
   );
 };
 
@@ -329,7 +338,9 @@ const MomentsScreen: React.FC = () => {
   const user = useAppStore((s) => s.user);
   const queryClient = useQueryClient();
   const momentsQuery = useMoments();
-  const moments = momentsQuery.data?.pages.flatMap((page) => page.moments) ?? [];
+  const moments = Array.isArray(momentsQuery.data?.pages)
+    ? momentsQuery.data.pages.flatMap((page) => page.moments ?? [])
+    : [];
   const {
     isLoading,
     isError,
@@ -341,7 +352,7 @@ const MomentsScreen: React.FC = () => {
   const { data: myMoments = [], refetch: refetchMyMoments } = useMyMoments();
   const createMoment = useCreateMoment();
   const deleteMoment = useDeleteMoment();
-  const viewMoment = useViewMoment();
+  const { mutate: markMomentViewed } = useViewMoment();
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -399,16 +410,30 @@ const MomentsScreen: React.FC = () => {
     return sorted;
   }, [groupedByUser, selectedUserId]);
 
-  useEffect(() => {
-    if (activeTab === 'feed' && selectedMoments.length > 0 && user) {
-      selectedMoments.forEach((m) => {
-        if (m.userId !== user.id && !viewedIds.current.has(m.id)) {
-          viewedIds.current.add(m.id);
-          viewMoment.mutate(m.id);
-        }
+  const handleMomentView = useCallback(
+    (moment: Moment) => {
+      if (
+        activeTab !== 'feed' ||
+        !user ||
+        moment.userId === user.id ||
+        viewedIds.current.has(moment.id)
+      ) {
+        return;
+      }
+
+      viewedIds.current.add(moment.id);
+      markMomentViewed(moment.id, {
+        onError: (error) => {
+          viewedIds.current.delete(moment.id);
+          logger.error('Failed to record moment view', {
+            momentId: moment.id,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        },
       });
-    }
-  }, [selectedMoments, viewMoment, user, activeTab]);
+    },
+    [activeTab, user, markMomentViewed],
+  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -659,6 +684,7 @@ const MomentsScreen: React.FC = () => {
               moment={item}
               isOwn={item.userId === user?.id}
               onDelete={() => handleDeleteMoment(item.id)}
+              onView={() => handleMomentView(item)}
             />
           );
         }}

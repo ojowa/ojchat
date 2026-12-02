@@ -14,3 +14,4 @@ export * from './subscription-grant.dto';
 export * from './appeal-review.dto';
 export * from './verification-review.dto';
 export * from './update-plan.dto';
+export * from './update-moment.dto';

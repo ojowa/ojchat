@@ -27,6 +27,7 @@ import {
   SubscriptionGrantDto,
   AppealReviewDto,
   VerificationReviewDto,
+  UpdateMomentDto,
 } from './dto';
 
 @ApiTags('Admin')
@@ -391,6 +392,18 @@ export class AdminController {
     const payload = this.verifyAuth(auth);
     this.requireRole(payload, ['moderator', 'admin']);
     return this.adminService.getMomentStats();
+  }
+
+  @Put('moments/:id')
+  @ApiOperation({ summary: 'Edit a moment caption (admin moderation)' })
+  updateMoment(
+    @Headers('authorization') auth: string,
+    @Param('id') id: string,
+    @Body() body: UpdateMomentDto,
+  ) {
+    const payload = this.verifyAuth(auth);
+    this.requireRole(payload, ['admin']);
+    return this.adminService.updateMoment(id, body);
   }
 
   @Delete('moments/:id')

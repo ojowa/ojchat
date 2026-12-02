@@ -6,6 +6,7 @@ import { MessageHandler } from './eventHandlers/messageHandler';
 import { TypingHandler } from './eventHandlers/typingHandler';
 import { PresenceHandler } from './eventHandlers/presenceHandler';
 import { MatchHandler } from './eventHandlers/matchHandler';
+import { MomentHandler } from './eventHandlers/momentHandler';
 import { CallHandler } from './eventHandlers/callHandler';
 import { resolveWsUrl } from '../lib/network';
 
@@ -21,6 +22,7 @@ class SocketManager {
   private typingHandler: TypingHandler;
   private presenceHandler: PresenceHandler;
   private matchHandler: MatchHandler;
+  private momentHandler: MomentHandler;
   private callHandler: CallHandler;
 
   static getInstance(): SocketManager {
@@ -33,6 +35,7 @@ class SocketManager {
     this.typingHandler = new TypingHandler();
     this.presenceHandler = new PresenceHandler();
     this.matchHandler = new MatchHandler();
+    this.momentHandler = new MomentHandler();
     this.callHandler = new CallHandler();
   }
 
@@ -115,6 +118,7 @@ class SocketManager {
     this.chatSocket.on(SOCKET_EVENTS.MATCH_CREATED, this.matchHandler.onNewMatch);
     this.chatSocket.on(SOCKET_EVENTS.MATCH_MUTUAL, this.matchHandler.onLikeReceived);
     this.chatSocket.on(SOCKET_EVENTS.MATCH_REMOVED, this.matchHandler.onMatchRemoved);
+    this.chatSocket.on(SOCKET_EVENTS.MOMENT_CREATED, this.momentHandler.onMomentCreated);
 
     this.chatSocket.on('connect', () => {
       this.reconnectAttempts = 0;

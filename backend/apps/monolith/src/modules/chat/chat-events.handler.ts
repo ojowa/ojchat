@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { OnEvent } from '@nestjs/event-emitter';
-import { CHAT_EVENTS, MATCH_EVENTS } from '@app/common/constants';
+import { CHAT_EVENTS, MATCH_EVENTS, MOMENT_EVENTS } from '@app/common/constants';
 
 import { ChatGateway } from './chat.gateway';
 import { CHAT_MESSAGE_SENT_EVENT, ChatMessageSentEvent } from './chat.events';
@@ -12,6 +12,12 @@ export interface MatchUnmatchEvent {
   user1Id: string;
   user2Id: string;
   conversationId: string | null;
+}
+
+export interface MomentCreatedEvent {
+  momentId: string;
+  userId: string;
+  recipientIds: string[];
 }
 
 @Injectable()
@@ -55,6 +61,14 @@ export class ChatEventsHandler {
 
     for (const participantId of new Set([event.user1Id, event.user2Id])) {
       this.chatGateway.sendToUser(participantId, MATCH_EVENTS.MATCH_REMOVED, payload);
+    }
+  }
+
+  @OnEvent(MOMENT_EVENTS.CREATED)
+  handleMomentCreated(event: MomentCreatedEvent): void {
+    const payload = { momentId: event.momentId, userId: event.userId };
+    for (const recipientId of new Set(event.recipientIds)) {
+      this.chatGateway.sendToUser(recipientId, MOMENT_EVENTS.CREATED, payload);
     }
   }
 }

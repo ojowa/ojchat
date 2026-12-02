@@ -31,7 +31,7 @@ import {
   Outbox,
   UserStatus,
 } from '@app/common/entities';
-import { MATCH_EVENTS } from '@app/common/constants';
+import { MATCH_EVENTS, MOMENT_EVENTS } from '@app/common/constants';
 import { OutboxService } from './outbox.service';
 import {
   redactProfile,
@@ -2145,7 +2145,31 @@ export class MatchingService {
       mediaType: mediaType || 'image',
       expiresAt,
     });
-    return this.momentRepo.save(moment);
+    const activeMatches = await this.matchRepo.find({
+      where: [
+        { user1Id: userId, isActive: true },
+        { user2Id: userId, isActive: true },
+      ],
+      select: ['user1Id', 'user2Id'],
+    });
+    const recipientIds = [
+      ...new Set(
+        activeMatches
+          .map((match) => (match.user1Id === userId ? match.user2Id : match.user1Id))
+          .filter((matchUserId) => matchUserId !== userId),
+      ),
+    ];
+    const savedMoment = await this.momentRepo.save(moment);
+
+    if (recipientIds.length > 0) {
+      this.eventEmitter.emit(MOMENT_EVENTS.CREATED, {
+        momentId: savedMoment.id,
+        userId,
+        recipientIds,
+      });
+    }
+
+    return savedMoment;
   }
 
   async getMoments(userId: string, page = 1, limit = 20) {
@@ -2228,6 +2252,7 @@ export class MatchingService {
     const moment = await this.momentRepo.findOne({ where: { id: momentId, deletedAt: IsNull() } });
     if (!moment) throw new NotFoundException('Moment not found');
     if (moment.userId !== userId) throw new BadRequestException('Not your moment');
+    await this.momentViewRepo.delete({ momentId });
     await this.momentRepo.softDelete(momentId);
     return { deleted: true };
   }
