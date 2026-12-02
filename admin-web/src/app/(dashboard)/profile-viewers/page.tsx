@@ -33,11 +33,12 @@ interface ProfileViewersResponse {
 
 export default function ProfileViewersPage() {
   const [viewers, setViewers] = useState<ProfileViewer[]>([]);
-  const [meta, setMeta] = useState<{ page: number; limit: number; total: number; totalPages: number }>({
+  const [meta, setMeta] = useState<{ page: number; limit: number; total: number; totalPages: number; hasMore: boolean }>({
     page: 1,
     limit: 50,
     total: 0,
     totalPages: 0,
+    hasMore: false,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
@@ -134,7 +135,7 @@ export default function ProfileViewersPage() {
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 mb-1">
                         <span className="font-medium">{v.viewerName}</span>
-                        <span className="text-xs text-muted-foreground">{v.userId}</span>
+                        <span className="text-xs text-muted-foreground">{v.viewerId}</span>
                       </div>
                       <p className="text-sm text-muted-foreground mb-1">Viewed profile {v.profileId}</p>
                       <div className="flex items-center gap-4 text-xs text-muted-foreground">
