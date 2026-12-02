@@ -35,16 +35,18 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
   const { data: planInfo, refetch: refetchPlan } = usePlanInfo();
   const isPremium = planInfo?.isPremium;
 
+  const [filter, setFilter] = useState<'all' | 'discovery' | 'matched'>('discovery');
+
   const {
     data: viewersData,
     isLoading,
     isError,
     refetch,
   } = useQuery<ProfileViewersResponse>({
-    queryKey: ['profile-viewers', 'discovery'],
+    queryKey: ['profile-viewers', filter],
     queryFn: () =>
       apiClient
-        .get(ENDPOINTS.MATCHING.PROFILE_VIEWERS, { params: { filter: 'discovery' } })
+        .get(ENDPOINTS.MATCHING.PROFILE_VIEWERS, { params: { filter } })
         .then((r) => r.data),
     enabled: true,
   });
@@ -171,6 +173,37 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
         <View style={{ width: 24 }} />
       </View>
 
+      {/* Filter toggle */}
+      <View style={styles.filterContainer}>
+        <Text style={styles.filterLabel}>Show:</Text>
+        <View style={styles.filterSegment}>
+          <TouchableOpacity
+            style={[styles.filterButton, filter === 'all' && styles.filterButtonActive]}
+            onPress={() => setFilter('all')}
+          >
+            <Text style={[styles.filterText, filter === 'all' && styles.filterTextActive]}>
+              All
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.filterButton, filter === 'discovery' && styles.filterButtonActive]}
+            onPress={() => setFilter('discovery')}
+          >
+            <Text style={[styles.filterText, filter === 'discovery' && styles.filterTextActive]}>
+              Discovery
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.filterButton, filter === 'matched' && styles.filterButtonActive]}
+            onPress={() => setFilter('matched')}
+          >
+            <Text style={[styles.filterText, filter === 'matched' && styles.filterTextActive]}>
+              Matched
+            </Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
       <FlashList
         data={viewers}
         keyExtractor={(item) => {
@@ -256,6 +289,37 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     backgroundColor: colors.primary,
     marginLeft: spacing.xs,
+  },
+  filterContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  filterLabel: {
+    ...typography.small,
+    color: colors.textSecondary,
+    marginRight: spacing.sm,
+  },
+  filterSegment: {
+    flexDirection: 'row',
+    backgroundColor: colors.gray200,
+    borderRadius: borderRadius.md,
+    padding: 4,
+  },
+  filterButton: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  filterButtonActive: {
+    backgroundColor: colors.primary,
+  },
+  filterText: {
+    ...typography.small,
+    color: colors.textSecondary,
+  },
+  filterTextActive: {
+    color: colors.white,
   },
   premiumContainer: {
     flex: 1,
