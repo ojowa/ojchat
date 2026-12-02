@@ -8,6 +8,7 @@ import {
   ConnectedSocket,
 } from '@nestjs/websockets';
 import { Logger } from '@nestjs/common';
+import { OnEvent } from '@nestjs/event-emitter';
 import { Server, Socket } from 'socket.io';
 import { authenticateSocket } from '../../gateway/socket-auth';
 
@@ -225,6 +226,17 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     for (const socketId of sockets) {
       this.server.to(socketId).emit(event, data);
     }
+  }
+
+  @OnEvent('profile.viewed')
+  handleProfileViewed(data: { viewerId: string; viewerName?: string; viewerAvatar?: string; viewedAt: string }) {
+    this.logger.log(`Profile viewed: ${data.viewerId} viewed ${data.profileId}`);
+    this.sendToUser(data.profileId, 'profile.viewed', {
+      viewerId: data.viewerId,
+      viewerName: data.viewerName,
+      viewerAvatar: data.viewerAvatar,
+      viewedAt: data.viewedAt,
+    });
   }
 
   sendToConversation(conversationId: string, event: string, data: any) {

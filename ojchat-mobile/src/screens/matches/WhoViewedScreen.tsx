@@ -14,6 +14,7 @@ import { borderRadius } from '../../theme/borderRadius';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { ErrorState } from '../../components/common/ErrorState';
 import type { RootStackScreenProps } from '../../navigation/types';
+import SocketManager from '../../socket/SocketManager';
 
 import { logger } from '../../utils/logger';
 interface ProfileViewer {
@@ -74,6 +75,17 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
     });
     return unsub;
   }, [navigation, refetchPlan, refetch]);
+
+  // Listen for real-time profile-view events so the list updates immediately
+  // when someone views the profile, without needing a manual refresh.
+  useEffect(() => {
+    const socketManager = SocketManager.getInstance();
+    socketManager.onProfileViewed((data) => {
+      setRefreshing(true);
+      refetch().then(() => setRefreshing(false));
+    });
+    return () => socketManager.offProfileViewed();
+  }, [refetch]);
 
   if (isLoading) return <LoadingSpinner />;
 

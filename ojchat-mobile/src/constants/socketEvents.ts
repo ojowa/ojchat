@@ -18,6 +18,7 @@ export const SOCKET_EVENTS = {
   MATCH_MUTUAL: 'match.mutual',
   MATCH_REMOVED: 'match.removed',
   MOMENT_CREATED: 'moment.created',
+  PROFILE_VIEWED: 'profile.viewed',
   CALL_INITIATED: 'call.initiated',
   CALL_RINGING: 'call.ringing',
   CALL_ANSWERED: 'call.answered',

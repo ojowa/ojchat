@@ -186,6 +186,28 @@ class SocketManager {
     });
   }
 
+  /**
+   * Register a listener for profile-viewed events. When someone views the
+   * current user's profile, the callback fires with the viewer's info so the
+   * UI can refresh the "Who Viewed You" list in real time.
+   */
+  onProfileViewed(callback: (data: { viewerId: string; viewerName?: string; viewerAvatar?: string; viewedAt: string }) => void): void {
+    const socket = this.getChatSocket();
+    if (!socket) return;
+    socket.on(SOCKET_EVENTS.PROFILE_VIEWED, (data: { viewerId: string; viewerName?: string; viewerAvatar?: string; viewedAt: string }) => {
+      callback(data);
+    });
+  }
+
+  /**
+   * Remove the profile-viewed listener (used on component unmount).
+   */
+  offProfileViewed(): void {
+    const socket = this.getChatSocket();
+    if (!socket) return;
+    socket.off(SOCKET_EVENTS.PROFILE_VIEWED);
+  }
+
   markRead(conversationId: string, messageId: string): void {
     const userId = useAppStore.getState().user?.id;
     if (!userId) return;

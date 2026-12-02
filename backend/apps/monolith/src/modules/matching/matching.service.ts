@@ -1955,6 +1955,16 @@ export class MatchingService {
     await this.profileViewRepo.save(view);
 
     const viewedUser = await this.userRepo.findOne({ where: { id: profileId } });
+    const viewer = await this.userRepo.findOne({ where: { id: viewerId } });
+
+    // Emit socket event so the profile owner gets a real-time notification
+    this.eventEmitter.emit('profile.viewed', {
+      viewerId,
+      viewerName: viewer?.fullName,
+      viewerAvatar: viewer?.avatarUrl,
+      profileId,
+      viewedAt: new Date().toISOString(),
+    });
     await this.enhancementService.trackBehavior({
       userId: viewerId,
       targetUserId: profileId,
