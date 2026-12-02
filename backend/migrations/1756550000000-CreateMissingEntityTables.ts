@@ -17,8 +17,6 @@ export class CreateMissingEntityTables1756550000000 implements MigrationInterfac
       'CREATE INDEX IF NOT EXISTS "IDX_c83dff975da0e4c69711fb76a9" ON "user_behaviors" ("targetUserId")',
       'CREATE INDEX IF NOT EXISTS "IDX_59a8d280795634196c1e663df5" ON "user_behaviors" ("userId", "action")',
       'CREATE INDEX IF NOT EXISTS "IDX_fffe430d28b9f2c7fe2e46b7ac" ON "user_behaviors" ("userId", "targetUserId")',
-      'CREATE TABLE IF NOT EXISTS "profile_views" ("id" uuid NOT NULL DEFAULT gen_random_uuid(), "profileId" character varying NOT NULL, "viewerId" character varying NOT NULL, "viewedAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "PK_d097089dc034d5c56a396ae2fd2" PRIMARY KEY ("id"))',
-      'CREATE UNIQUE INDEX IF NOT EXISTS "IDX_6f26231ea2558415564e81e883" ON "profile_views" ("profileId", "viewerId")',
       'CREATE TABLE IF NOT EXISTS "profile_prompts" ("id" uuid NOT NULL DEFAULT gen_random_uuid(), "question" character varying NOT NULL, "isActive" boolean NOT NULL DEFAULT true, "sortOrder" integer NOT NULL DEFAULT \'0\', "createdAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "PK_f4a3c8019e68cc29d5f52845ebc" PRIMARY KEY ("id"))',
       'CREATE TABLE IF NOT EXISTS "photo_likes" ("id" uuid NOT NULL DEFAULT gen_random_uuid(), "userId" character varying NOT NULL, "photoId" character varying NOT NULL, "profileId" character varying NOT NULL, "createdAt" TIMESTAMP NOT NULL DEFAULT now(), CONSTRAINT "PK_161e201ea3ee9741b7476b43489" PRIMARY KEY ("id"))',
       'CREATE UNIQUE INDEX IF NOT EXISTS "IDX_61b739c59ca2e01a7c5a16e138" ON "photo_likes" ("userId", "photoId")',
