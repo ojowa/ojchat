@@ -27,6 +27,7 @@ import {
   VerificationRequest,
   Profile,
   Photo,
+  ProfileView,
 } from '@app/common/entities';
 import * as bcrypt from 'bcryptjs';
 import * as jwt from 'jsonwebtoken';
@@ -61,6 +62,7 @@ export class AdminService {
     private verificationRepo: Repository<VerificationRequest>,
     @InjectRepository(Profile) private profileRepo: Repository<Profile>,
     @InjectRepository(Photo) private photoRepo: Repository<Photo>,
+    @InjectRepository(ProfileView) private profileViewRepo: Repository<ProfileView>,
   ) {}
 
   async login(email: string, password: string) {
@@ -1102,8 +1104,9 @@ export class AdminService {
       take: limit,
     });
 
-    const viewerIds = [...new Set(views.map((v) => v.viewerId))];
-    const users = viewerIds.length > 0 ? await this.userRepo.find({ where: { id: In(viewerIds) } }) : [];
+    const viewerIds: string[] = [...new Set(views.map((v) => v.viewerId))];
+    const users: User[] =
+      viewerIds.length > 0 ? await this.userRepo.find({ where: { id: In(viewerIds) } }) : [];
     const userMap = new Map(users.map((u) => [u.id, u]));
 
     const profileIds = [...new Set(views.map((v) => v.profileId))];
@@ -1117,7 +1120,7 @@ export class AdminService {
         return {
           id: v.id,
           viewerId: v.viewerId,
-          viewerName: user?.fullName || 'Unknown',
+          viewerName: viewer?.fullName || 'Unknown',
           viewerAvatar: profile?.photos?.[0]?.url,
           viewedAt: v.viewedAt,
           profileId: v.profileId,

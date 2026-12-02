@@ -1948,6 +1948,16 @@ export class MatchingService {
     this.validateUserId(viewerId);
     this.validateUserId(profileId);
 
+    // Rate limit: prevent viewing the same profile more than once per hour
+    const recentView = await this.profileViewRepo.findOne({
+      where: {
+        viewerId,
+        profileId,
+        viewedAt: MoreThan(new Date(Date.now() - 60 * 60 * 1000)),
+      },
+    });
+    if (recentView) return { recorded: false, reason: 'rate_limited' };
+
     const existing = await this.profileViewRepo.findOne({ where: { viewerId, profileId } });
     if (existing) return { recorded: false };
 
