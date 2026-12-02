@@ -1,4 +1,11 @@
-import { Injectable, NotFoundException, BadRequestException, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  BadRequestException,
+  OnModuleInit,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Media, SystemSetting } from '@app/common/entities';
@@ -6,9 +13,13 @@ import { StorageProvider, createStorageProvider, StorageConfig } from '@app/comm
 import { v4 as uuid } from 'uuid';
 import { PresignedUrlDto } from './dto';
 
+class StorageConfigurationError extends Error {}
+
 @Injectable()
 export class MediaService implements OnModuleInit {
-  private storage: StorageProvider;
+  private readonly logger = new Logger(MediaService.name);
+  private storage?: StorageProvider;
+  private storageError?: string;
   private readonly SETTINGS_KEY = 'platform_settings';
 
   constructor(
@@ -17,14 +28,54 @@ export class MediaService implements OnModuleInit {
   ) {}
 
   async onModuleInit() {
-    this.storage = await this.createProvider();
+    await this.initializeStorage();
+  }
+
+  private async initializeStorage(): Promise<void> {
+    try {
+      this.storage = await this.createProvider();
+      this.storageError = undefined;
+    } catch (error) {
+      if (!(error instanceof StorageConfigurationError)) throw error;
+      this.storage = undefined;
+      this.storageError = error.message;
+      this.logger.error(`${error.message}. Media operations are disabled until settings are fixed.`);
+    }
   }
 
   private async createProvider(): Promise<StorageProvider> {
     const record = await this.settingsRepo.findOne({ where: { key: this.SETTINGS_KEY } });
     const settings = record?.value || {};
+    const provider = settings.storageProvider || 'local';
+    const requiredFields =
+      provider === 's3'
+        ? [
+            ['region', settings.storageS3?.region],
+            ['bucket', settings.storageS3?.bucket],
+            ['access key', settings.storageS3?.accessKeyId],
+            ['secret key', settings.storageS3?.secretAccessKey],
+          ]
+        : provider === 'r2'
+          ? [
+              ['account ID', settings.storageR2?.accountId],
+              ['bucket', settings.storageR2?.bucket],
+              ['access key', settings.storageR2?.accessKeyId],
+              ['secret key', settings.storageR2?.secretAccessKey],
+              ['public URL', settings.storageR2?.publicUrl],
+            ]
+          : [];
+    const missingFields = requiredFields
+      .filter(([, value]) => typeof value !== 'string' || !value.trim())
+      .map(([label]) => label);
+    if (missingFields.length) {
+      const providerName = provider === 'r2' ? 'Cloudflare R2' : 'S3';
+      throw new StorageConfigurationError(
+        `${providerName} storage is missing required settings: ${missingFields.join(', ')}`,
+      );
+    }
+
     const storageConfig: StorageConfig = {
-      provider: settings.storageProvider || 'local',
+      provider,
       local: {
         uploadDir: settings.storageLocal?.uploadDir,
         baseUrl: settings.storageLocal?.baseUrl || 'http://localhost:3006/media/files',
@@ -36,12 +87,29 @@ export class MediaService implements OnModuleInit {
   }
 
   private async getStorage(): Promise<StorageProvider> {
-    if (!this.storage) this.storage = await this.createProvider();
+    if (this.storageError) {
+      throw new ServiceUnavailableException(`Media storage is unavailable: ${this.storageError}`);
+    }
+    if (!this.storage) {
+      await this.initializeStorage();
+      if (this.storageError) {
+        throw new ServiceUnavailableException(`Media storage is unavailable: ${this.storageError}`);
+      }
+    }
+    if (!this.storage) {
+      throw new ServiceUnavailableException('Media storage is unavailable.');
+    }
     return this.storage;
   }
 
   async reloadStorage() {
-    this.storage = await this.createProvider();
+    await this.initializeStorage();
+    if (this.storageError) {
+      throw new ServiceUnavailableException(`Media storage is unavailable: ${this.storageError}`);
+    }
+    if (!this.storage) {
+      throw new ServiceUnavailableException('Media storage is unavailable.');
+    }
     return { reloaded: true, provider: (this.storage as any).constructor.name };
   }
 
@@ -120,8 +188,23 @@ export class MediaService implements OnModuleInit {
     return {
       activeProvider: settings.storageProvider || 'local',
       local: { configured: true },
-      s3: { configured: !!settings.storageS3?.accessKeyId },
-      r2: { configured: !!settings.storageR2?.accessKeyId },
+      s3: {
+        configured: [
+          settings.storageS3?.region,
+          settings.storageS3?.bucket,
+          settings.storageS3?.accessKeyId,
+          settings.storageS3?.secretAccessKey,
+        ].every((value) => typeof value === 'string' && !!value.trim()),
+      },
+      r2: {
+        configured: [
+          settings.storageR2?.accountId,
+          settings.storageR2?.bucket,
+          settings.storageR2?.accessKeyId,
+          settings.storageR2?.secretAccessKey,
+          settings.storageR2?.publicUrl,
+        ].every((value) => typeof value === 'string' && !!value.trim()),
+      },
     };
   }
 }

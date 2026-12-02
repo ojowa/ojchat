@@ -1,6 +1,8 @@
+import { Logger, ServiceUnavailableException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { Media, SystemSetting } from '@app/common/entities';
 import { StorageProvider } from '@app/common/storage';
+import { PresignedUrlDto } from './dto';
 import { MediaService } from './media.service';
 
 describe('MediaService presigned uploads', () => {
@@ -31,5 +33,39 @@ describe('MediaService presigned uploads', () => {
         contentType: 'image/jpeg',
       }),
     );
+  });
+});
+
+describe('MediaService storage initialization', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('keeps the app available when selected R2 storage is missing settings', async () => {
+    jest.spyOn(Logger.prototype, 'error').mockImplementation();
+    const settingsRepo = {
+      findOne: jest.fn().mockResolvedValue({
+        key: 'platform_settings',
+        value: {
+          storageProvider: 'r2',
+          storageR2: { accountId: 'account-123' },
+        },
+      }),
+    } as unknown as Repository<SystemSetting>;
+    const service = new MediaService(
+      {} as unknown as Repository<Media>,
+      settingsRepo,
+    );
+
+    await expect(service.onModuleInit()).resolves.toBeUndefined();
+    await expect(
+      service.getPresignedUrl(
+        'user-1',
+        Object.assign(new PresignedUrlDto(), {
+          filename: 'photo.png',
+          contentType: 'image/png',
+        }),
+      ),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 });
