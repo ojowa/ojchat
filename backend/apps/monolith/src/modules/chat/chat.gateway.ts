@@ -229,7 +229,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @OnEvent('profile.viewed')
-  handleProfileViewed(data: { viewerId: string; viewerName?: string; viewerAvatar?: string; viewedAt: string }) {
+  handleProfileViewed(data: { viewerId: string; viewerName?: string; viewerAvatar?: string; profileId: string; viewedAt: string }) {
     this.logger.log(`Profile viewed: ${data.viewerId} viewed ${data.profileId}`);
     this.sendToUser(data.profileId, 'profile.viewed', {
       viewerId: data.viewerId,

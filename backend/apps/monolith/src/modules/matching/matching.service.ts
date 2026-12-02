@@ -1961,7 +1961,6 @@ export class MatchingService {
     this.eventEmitter.emit('profile.viewed', {
       viewerId,
       viewerName: viewer?.fullName,
-      viewerAvatar: viewer?.avatarUrl,
       profileId,
       viewedAt: new Date().toISOString(),
     });
