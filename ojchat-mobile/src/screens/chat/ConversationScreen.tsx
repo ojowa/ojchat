@@ -399,7 +399,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
       let stage: 'upload' | 'send' = 'upload';
       try {
         const formData = new FormData();
-        formData.append('photo', { uri, type: 'audio/m4a', name: 'voice.m4a' } as any);
+        formData.append('photo', { uri, type: 'audio/mp4', name: 'voice.m4a' } as any);
         const uploadRes = await apiClient.post(ENDPOINTS.MEDIA.UPLOAD, formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });

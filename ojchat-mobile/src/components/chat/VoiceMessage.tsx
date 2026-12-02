@@ -1,13 +1,24 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { Alert, View, Text, TouchableOpacity, StyleSheet, Animated, Easing } from 'react-native';
+import {
+  Alert,
+  View,
+  Text,
+  TouchableOpacity,
+  StyleSheet,
+  Animated,
+  Easing,
+  Platform,
+} from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import AudioRecorderPlayer, { PlayBackType } from 'react-native-audio-recorder-player';
+import RNFS from 'react-native-fs';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { useAppStore } from '../../store';
 import { getMediaSource } from '../../utils/mediaSource';
 import { logger } from '../../utils/logger';
+import { randomUUID } from '../../services/crypto/aesCrypto';
 
 interface VoiceMessageProps {
   url: string;
@@ -17,6 +28,11 @@ interface VoiceMessageProps {
 
 const WAVEFORM_BARS = 28;
 
+function getAudioExtension(uri: string): string {
+  const path = uri.split(/[?#]/, 1)[0];
+  return path.match(/\.(m4a|mp4|mp3|aac|wav|ogg|3gp)$/i)?.[1] || 'm4a';
+}
+
 export const VoiceMessage: React.FC<VoiceMessageProps> = ({ url, duration, isOwn }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
@@ -24,6 +40,7 @@ export const VoiceMessage: React.FC<VoiceMessageProps> = ({ url, duration, isOwn
   const [position, setPosition] = useState(0);
   const [totalDuration, setTotalDuration] = useState((duration || 0) * 1000);
   const player = useRef(new AudioRecorderPlayer()).current;
+  const downloadedAudioPath = useRef<string | null>(null);
   const token = useAppStore((state) => state.token);
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const waveformAnims = useRef(
@@ -33,9 +50,27 @@ export const VoiceMessage: React.FC<VoiceMessageProps> = ({ url, duration, isOwn
   useEffect(() => {
     return () => {
       player.removePlayBackListener();
-      player.stopPlayer().catch(() => {});
+      player
+        .stopPlayer()
+        .catch(() => {})
+        .finally(() => {
+          void removeDownloadedAudio();
+        });
     };
   }, []);
+
+  const removeDownloadedAudio = async () => {
+    const path = downloadedAudioPath.current;
+    downloadedAudioPath.current = null;
+    if (!path) return;
+    try {
+      if (await RNFS.exists(path)) await RNFS.unlink(path);
+    } catch (err) {
+      logger.warn('Failed to remove cached voice message', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
 
   useEffect(() => {
     if (isPlaying) {
@@ -75,6 +110,10 @@ export const VoiceMessage: React.FC<VoiceMessageProps> = ({ url, duration, isOwn
 
   const loadAndPlay = async () => {
     if (isLoading) return;
+    let stage: 'download' | 'prepare' = 'download';
+    let statusCode: number | undefined;
+    let bytesDownloaded: number | undefined;
+    let responseContentType: string | undefined;
     try {
       if (isPlaying) {
         if (isPaused) {
@@ -89,16 +128,61 @@ export const VoiceMessage: React.FC<VoiceMessageProps> = ({ url, duration, isOwn
 
       setIsLoading(true);
       await player.stopPlayer().catch(() => {});
-      player.addPlayBackListener(onPlaybackStatusUpdate);
       const source = getMediaSource(url, token);
-      await player.startPlayer(source.uri, source.headers);
+      let playbackUri = source.uri;
+      if (/^https?:\/\//i.test(source.uri)) {
+        await removeDownloadedAudio();
+        const cacheDirectory = `${RNFS.CachesDirectoryPath}/ojchat-voice`;
+        if (!(await RNFS.exists(cacheDirectory))) await RNFS.mkdir(cacheDirectory);
+        const localPath = `${cacheDirectory}/${randomUUID()}.${getAudioExtension(source.uri)}`;
+        downloadedAudioPath.current = localPath;
+        const download = RNFS.downloadFile({
+          fromUrl: source.uri,
+          toFile: localPath,
+          headers: source.headers,
+          connectionTimeout: 15000,
+          readTimeout: 60000,
+          begin: (response) => {
+            const contentTypeHeader = Object.keys(response.headers).find(
+              (key) => key.toLowerCase() === 'content-type',
+            );
+            responseContentType = contentTypeHeader
+              ? response.headers[contentTypeHeader]
+              : undefined;
+          },
+        });
+        const result = await download.promise;
+        statusCode = result.statusCode;
+        bytesDownloaded = result.bytesWritten;
+        if (statusCode < 200 || statusCode >= 300) {
+          throw new Error(`Audio download returned HTTP ${statusCode}`);
+        }
+        if (bytesDownloaded === 0) throw new Error('Audio download returned an empty file');
+        if (
+          responseContentType &&
+          /^(text\/|application\/(json|html))/i.test(responseContentType)
+        ) {
+          throw new Error(`Audio endpoint returned ${responseContentType}`);
+        }
+        playbackUri = Platform.OS === 'ios' ? `file://${localPath}` : localPath;
+      }
+
+      stage = 'prepare';
+      player.addPlayBackListener(onPlaybackStatusUpdate);
+      await player.startPlayer(playbackUri);
       setIsPlaying(true);
       setIsPaused(false);
     } catch (err) {
       logger.error('Failed to play voice message', {
+        stage,
+        statusCode,
+        bytesDownloaded,
+        responseContentType,
         message: err instanceof Error ? err.message : String(err),
       });
       Alert.alert('Unable to play audio', 'Check your connection and try again.');
+      await player.stopPlayer().catch(() => {});
+      await removeDownloadedAudio();
       player.removePlayBackListener();
       setIsPlaying(false);
       setIsPaused(false);
