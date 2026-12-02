@@ -394,6 +394,21 @@ export class AdminController {
     return this.adminService.getMomentStats();
   }
 
+  @Get('profile-viewers')
+  @ApiOperation({ summary: 'Get all profile views (admin moderation)' })
+  getProfileViewers(
+    @Headers('authorization') auth: string,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
+  ) {
+    const payload = this.verifyAuth(auth);
+    this.requireRole(payload, ['moderator', 'admin']);
+    return this.adminService.getProfileViewers(
+      page ? parseInt(page) : 1,
+      limit ? parseInt(limit) : 50,
+    );
+  }
+
   @Put('moments/:id')
   @ApiOperation({ summary: 'Edit a moment caption (admin moderation)' })
   updateMoment(

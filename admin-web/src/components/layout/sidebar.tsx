@@ -26,6 +26,7 @@ import {
   Crown,
   Sparkles,
   ShieldCheck,
+  Eye,
 } from "lucide-react";
 
 const navItems = [
@@ -36,6 +37,7 @@ const navItems = [
   { href: "/verification", label: "Verification", icon: ShieldCheck },
   { href: "/moderation", label: "Moderation", icon: Shield },
   { href: "/moments", label: "Moments", icon: Sparkles },
+  { href: "/profile-viewers", label: "Profile Views", icon: Eye },
   { href: "/activity", label: "Live Activity", icon: Activity },
   { href: "/match-analytics", label: "Match Analytics", icon: TrendingUp },
   { href: "/revenue", label: "Revenue", icon: DollarSign },

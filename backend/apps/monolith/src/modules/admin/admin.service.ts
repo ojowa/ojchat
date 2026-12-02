@@ -1094,6 +1094,39 @@ export class AdminService {
     return { total, active, expired, todayCount };
   }
 
+  async getProfileViewers(page = 1, limit = 50) {
+    const [views, total] = await this.profileViewRepo.findAndCount({
+      where: {},
+      order: { viewedAt: 'DESC' },
+      skip: (page - 1) * limit,
+      take: limit,
+    });
+
+    const viewerIds = [...new Set(views.map((v) => v.viewerId))];
+    const users = viewerIds.length > 0 ? await this.userRepo.find({ where: { id: In(viewerIds) } }) : [];
+    const userMap = new Map(users.map((u) => [u.id, u]));
+
+    const profileIds = [...new Set(views.map((v) => v.profileId))];
+    const profiles = profileIds.length > 0 ? await this.profileRepo.find({ where: { id: In(profileIds) } }) : [];
+    const profileMap = new Map(profiles.map((p) => [p.userId, p]));
+
+    return {
+      viewers: views.map((v) => {
+        const viewer = userMap.get(v.viewerId);
+        const profile = profileMap.get(v.viewerId);
+        return {
+          id: v.id,
+          viewerId: v.viewerId,
+          viewerName: user?.fullName || 'Unknown',
+          viewerAvatar: profile?.photos?.[0]?.url,
+          viewedAt: v.viewedAt,
+          profileId: v.profileId,
+        };
+      }),
+      meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
+    };
+  }
+
   async getVerificationRequests(page = 1, limit = 20, status?: string) {
     const where: any = {};
     if (status) where.status = status;
