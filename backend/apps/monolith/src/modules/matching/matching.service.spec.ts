@@ -650,6 +650,27 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       });
     });
 
+    it('casts nullable age and PostGIS parameters to concrete PostgreSQL types', async () => {
+      repos.UserPreference.findOne.mockResolvedValue({
+        userId: ACTOR_ID,
+        ageMin: 18,
+        ageMax: 50,
+        maxDistanceKm: 25,
+        showMe: 'everyone',
+        globalDiscovery: false,
+      });
+
+      await service.getFeed(ACTOR_ID);
+
+      const distance = distanceClause();
+      const preferences = qb.calls.andWhere.find(([sql]: [string, any?]) =>
+        sql.includes('cp."userId" = u.id'),
+      );
+      expect(distance?.[0]).toContain('CAST(:originLat AS double precision)');
+      expect(distance?.[0]).toContain('CAST(:radiusMeters AS double precision)');
+      expect(preferences?.[0]).toContain('CAST(:viewerAge AS integer) IS NULL');
+    });
+
     it('joins the profile so the location is available to the filter', async () => {
       repos.UserPreference.findOne.mockResolvedValue({
         userId: ACTOR_ID,

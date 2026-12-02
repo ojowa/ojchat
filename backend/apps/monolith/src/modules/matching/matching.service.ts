@@ -554,7 +554,7 @@ export class MatchingService {
     // the country-wide stage and skip the distance filter entirely.
     if (ctx.applyDistanceFilter && ctx.distanceOrigin && ctx.radiusMultiplier !== null) {
       qb = qb.andWhere(
-        `(p."location" IS NULL OR ST_DWithin(p."location", ST_SetSRID(ST_MakePoint(:originLng, :originLat), 4326)::geography, :radiusMeters))`,
+        `(p."location" IS NULL OR ST_DWithin(p."location", ST_SetSRID(ST_MakePoint(CAST(:originLng AS double precision), CAST(:originLat AS double precision)), 4326)::geography, CAST(:radiusMeters AS double precision)))`,
         {
           originLng: ctx.distanceOrigin.lng,
           originLat: ctx.distanceOrigin.lat,
@@ -582,7 +582,8 @@ export class MatchingService {
             cp."globalDiscovery" = true
             OR (
               (cp."showMe" = 'everyone' OR cp."showMe" = :viewerGender)
-              AND (:viewerAge IS NULL OR :viewerAge BETWEEN cp."ageMin" AND cp."ageMax")
+              AND (CAST(:viewerAge AS integer) IS NULL
+                OR CAST(:viewerAge AS integer) BETWEEN cp."ageMin" AND cp."ageMax")
             )
           )
       )`,
@@ -636,7 +637,13 @@ export class MatchingService {
           .addSelect(
             `ST_Distance(
               p."location",
-              ST_SetSRID(ST_MakePoint(:passportLng, :passportLat), 4326)::geography
+              ST_SetSRID(
+                ST_MakePoint(
+                  CAST(:passportLng AS double precision),
+                  CAST(:passportLat AS double precision)
+                ),
+                4326
+              )::geography
             )`,
             'passport_distance',
           )
