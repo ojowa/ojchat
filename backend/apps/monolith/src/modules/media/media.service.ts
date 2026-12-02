@@ -2,6 +2,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   OnModuleInit,
   Logger,
   ServiceUnavailableException,
@@ -171,12 +172,13 @@ export class MediaService implements OnModuleInit {
     return media;
   }
 
-  async deleteMedia(id: string) {
+  async deleteMedia(id: string, userId: string) {
     const media = await this.mediaRepo.findOne({ where: { id } });
     if (!media) throw new NotFoundException('Media not found');
-    if (media.key) {
+    if (media.userId !== userId) throw new ForbiddenException('You can only delete your own media');
+    if (media.key && !media.key.startsWith('external/')) {
       const storage = await this.getStorage();
-      await storage.delete(media.key).catch(() => {});
+      await storage.delete(media.key);
     }
     await this.mediaRepo.remove(media);
     return { deleted: true };

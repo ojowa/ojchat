@@ -16,7 +16,7 @@ import {
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../services/api/apiClient';
 import { ENDPOINTS } from '../../constants/endpoints';
 import { colors } from '../../theme/colors';
@@ -28,21 +28,25 @@ import { ErrorState } from '../../components/common/ErrorState';
 import { Avatar } from '../../components/common/Avatar';
 import { useAppStore } from '../../store';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import { Moment, MomentWithUser, MyMoment } from '../../types/moments';
+import { Moment, MomentFeedResponse, MomentWithUser, MyMoment } from '../../types/moments';
 import { formatRelativeTime } from '../../utils/dateUtils';
 
 import { logger } from '../../utils/logger';
 const STORY_DURATION_MS = 24 * 60 * 60 * 1000;
+const MOMENTS_PAGE_SIZE = 20;
 
 const useMoments = () =>
-  useQuery<MomentWithUser[]>({
+  useInfiniteQuery<MomentFeedResponse>({
     queryKey: ['moments'],
-    queryFn: async () => {
-      const { data } = await apiClient.get<{ moments: MomentWithUser[]; meta: any }>(
-        ENDPOINTS.MATCHING.MOMENTS,
-      );
-      return data?.moments ?? [];
+    queryFn: async ({ pageParam }) => {
+      const { data } = await apiClient.get<MomentFeedResponse>(ENDPOINTS.MATCHING.MOMENTS, {
+        params: { page: pageParam, limit: MOMENTS_PAGE_SIZE },
+      });
+      return data;
     },
+    initialPageParam: 1,
+    getNextPageParam: (lastPage) =>
+      lastPage.meta.page < lastPage.meta.totalPages ? lastPage.meta.page + 1 : undefined,
     refetchInterval: 60000,
   });
 
@@ -324,7 +328,16 @@ const MomentsScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
   const user = useAppStore((s) => s.user);
   const queryClient = useQueryClient();
-  const { data: moments = [], isLoading, isError, refetch } = useMoments();
+  const momentsQuery = useMoments();
+  const moments = momentsQuery.data?.pages.flatMap((page) => page.moments) ?? [];
+  const {
+    isLoading,
+    isError,
+    refetch,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+  } = momentsQuery;
   const { data: myMoments = [], refetch: refetchMyMoments } = useMyMoments();
   const createMoment = useCreateMoment();
   const deleteMoment = useDeleteMoment();
@@ -410,6 +423,19 @@ const MomentsScreen: React.FC = () => {
   const handleCreateMoment = useCallback(
     async (caption: string, mediaUri?: string, type?: string) => {
       let uploadedUrl: string | undefined;
+      let uploadedMediaId: string | undefined;
+      const cleanupUploadedMedia = async () => {
+        if (!uploadedMediaId) return;
+        try {
+          await apiClient.delete(ENDPOINTS.MEDIA.DELETE(uploadedMediaId));
+        } catch (error) {
+          logger.error('Failed to clean up uploaded moment media', {
+            mediaId: uploadedMediaId,
+            message: error instanceof Error ? error.message : String(error),
+          });
+        }
+      };
+
       if (mediaUri) {
         try {
           const formData = new FormData();
@@ -428,8 +454,13 @@ const MomentsScreen: React.FC = () => {
           }
           const uploadRes = await apiClient.post(ENDPOINTS.MEDIA.UPLOAD, formData);
           const uploaded = uploadRes.data?.data || uploadRes.data;
+          uploadedMediaId = uploaded?.id;
           uploadedUrl = uploaded?.url;
+          if (!uploadedMediaId || !uploadedUrl) {
+            throw new Error('Media upload response did not include its ID and public URL');
+          }
         } catch (error) {
+          await cleanupUploadedMedia();
           const uploadError = error as {
             message?: string;
             response?: {
@@ -449,19 +480,25 @@ const MomentsScreen: React.FC = () => {
           return;
         }
       }
-      createMoment.mutate(
-        { caption: caption || undefined, mediaUrl: uploadedUrl, mediaType: type || 'image' },
-        {
-          onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['moments'] });
-            queryClient.invalidateQueries({ queryKey: ['myMoments'] });
-            setShowCreateModal(false);
-          },
-          onError: () => {
-            Alert.alert('Error', 'Failed to share moment. Please try again.');
-          },
-        },
-      );
+
+      try {
+        await createMoment.mutateAsync({
+          caption: caption || undefined,
+          mediaUrl: uploadedUrl,
+          mediaType: type || 'image',
+        });
+      } catch (error) {
+        await cleanupUploadedMedia();
+        logger.error('Moment creation failed', {
+          message: error instanceof Error ? error.message : String(error),
+        });
+        Alert.alert('Error', 'Failed to share moment. Please try again.');
+        return;
+      }
+
+      queryClient.invalidateQueries({ queryKey: ['moments'] });
+      queryClient.invalidateQueries({ queryKey: ['myMoments'] });
+      setShowCreateModal(false);
     },
     [createMoment, queryClient],
   );
@@ -561,6 +598,26 @@ const MomentsScreen: React.FC = () => {
                   onPress={() => setSelectedUserId(u.id)}
                 />
               ))}
+              {hasNextPage && (
+                <TouchableOpacity
+                  style={styles.storyCircle}
+                  onPress={() => {
+                    if (!isFetchingNextPage) void fetchNextPage();
+                  }}
+                  disabled={isFetchingNextPage}
+                  accessibilityRole="button"
+                  accessibilityLabel={isFetchingNextPage ? 'Loading more moments' : 'Load more moments'}
+                >
+                  <View style={[styles.storyRing, styles.loadMoreStoryRing]}>
+                    <Text style={styles.loadMoreStoryIcon}>
+                      {isFetchingNextPage ? '…' : '+'}
+                    </Text>
+                  </View>
+                  <Text style={styles.storyName}>
+                    {isFetchingNextPage ? 'Loading' : 'More'}
+                  </Text>
+                </TouchableOpacity>
+              )}
             </ScrollView>
           </View>
 
@@ -650,6 +707,8 @@ const styles = StyleSheet.create({
   },
   storyRingActive: { borderColor: colors.primary },
   storyRingSelected: { borderColor: colors.secondary, borderWidth: 3 },
+  loadMoreStoryRing: { borderColor: colors.primary },
+  loadMoreStoryIcon: { color: colors.primary, fontSize: 32, fontWeight: '300' },
   storyAvatar: { width: 60, height: 60, borderRadius: 30 },
   addBadge: {
     position: 'absolute',

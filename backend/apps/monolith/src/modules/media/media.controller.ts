@@ -74,7 +74,7 @@ export class MediaController {
 
   @Delete(':id')
   @ApiOperation({ summary: 'Delete media' })
-  delete(@Param('id') id: string) {
-    return this.mediaService.deleteMedia(id);
+  delete(@Headers('x-user-id') userId: string, @Param('id') id: string) {
+    return this.mediaService.deleteMedia(id, userId);
   }
 }

@@ -1,4 +1,8 @@
-import { Logger, ServiceUnavailableException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { Media, SystemSetting } from '@app/common/entities';
 import { StorageProvider } from '@app/common/storage';
@@ -67,5 +71,40 @@ describe('MediaService storage initialization', () => {
         }),
       ),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+});
+
+describe('MediaService media deletion', () => {
+  it('only deletes media owned by the requesting user', async () => {
+    const media = { id: 'media-1', userId: 'owner-1', key: 'uploads/file.jpg' } as Media;
+    const mediaRepo = {
+      findOne: jest.fn().mockResolvedValue(media),
+      remove: jest.fn(),
+    } as unknown as Repository<Media>;
+    const service = new MediaService(mediaRepo, {} as Repository<SystemSetting>);
+    const storage = { delete: jest.fn() };
+    Reflect.set(service, 'storage', storage as unknown as StorageProvider);
+
+    await expect(service.deleteMedia('media-1', 'other-user')).rejects.toBeInstanceOf(
+      ForbiddenException,
+    );
+    expect(storage.delete).not.toHaveBeenCalled();
+    expect(mediaRepo.remove).not.toHaveBeenCalled();
+  });
+
+  it('does not remove the media record when storage deletion fails', async () => {
+    const media = { id: 'media-1', userId: 'owner-1', key: 'uploads/file.jpg' } as Media;
+    const mediaRepo = {
+      findOne: jest.fn().mockResolvedValue(media),
+      remove: jest.fn(),
+    } as unknown as Repository<Media>;
+    const service = new MediaService(mediaRepo, {} as Repository<SystemSetting>);
+    const storage = { delete: jest.fn().mockRejectedValue(new Error('storage delete failed')) };
+    Reflect.set(service, 'storage', storage as unknown as StorageProvider);
+
+    await expect(service.deleteMedia('media-1', 'owner-1')).rejects.toThrow(
+      'storage delete failed',
+    );
+    expect(mediaRepo.remove).not.toHaveBeenCalled();
   });
 });
