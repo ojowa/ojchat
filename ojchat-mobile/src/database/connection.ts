@@ -144,14 +144,14 @@ async function openDatabaseHandle(): Promise<DB> {
   try {
     await migratePlaintextDatabase(key);
   } catch (error) {
-    // migratePlaintextDatabase restores the original file before throwing, so
-    // the data is still there and still readable without a key.
+    // Keep the original file for recovery, but never open SQLCipher without its
+    // key after a migration failure.
     console.error(
-      '[ojchat] Plaintext-to-SQLCipher migration failed; ojchat.db stays unencrypted',
+      '[ojchat] Plaintext-to-SQLCipher migration failed; refusing to open ojchat.db without encryption',
       error,
     );
     await restoreDatabaseBackup();
-    return open({ name: DB_NAME });
+    throw error;
   }
 
   return open({ name: DB_NAME, encryptionKey: key });
@@ -187,8 +187,7 @@ async function migratePlaintextDatabase(key: string): Promise<void> {
   const dbPath = resolveDbPath(probe);
   if (!dbPath) {
     closeProbe();
-    console.warn('[ojchat] Could not resolve the database path; skipping the encryption migration');
-    return;
+    throw new Error('Could not resolve the database path for SQLCipher migration');
   }
 
   try {
@@ -196,7 +195,9 @@ async function migratePlaintextDatabase(key: string): Promise<void> {
     await probe.execute('PRAGMA journal_mode = DELETE;');
     const encryptedPath = `${dbPath}${ENCRYPTED_SUFFIX}`;
     if (await RNFS.exists(encryptedPath)) await RNFS.unlink(encryptedPath);
-    await probe.execute(`ATTACH DATABASE '${DB_NAME}${ENCRYPTED_SUFFIX}' AS enc KEY '${key}';`);
+    await probe.execute(
+      `ATTACH DATABASE ${quoteSqlString(encryptedPath)} AS enc KEY ${quoteSqlString(key)};`,
+    );
     await probe.execute(`SELECT sqlcipher_export('enc');`);
     await probe.execute('DETACH DATABASE enc;');
   } finally {
@@ -211,6 +212,10 @@ async function migratePlaintextDatabase(key: string): Promise<void> {
 function resolveDbPath(handle: DB): string {
   const fromHandle = (handle as any).getDbPath?.();
   return fromHandle || fallbackDbPath();
+}
+
+function quoteSqlString(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`;
 }
 
 /**

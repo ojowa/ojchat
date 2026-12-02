@@ -117,11 +117,11 @@ Local development uses `.env` (loaded via `dotenv` in the monolith entrypoint).
   MySQL/Postgres needed.
 - **Deploy (Render):** `../render.yaml` blueprint runs `cd backend && …`.
 - **Deploy (Vercel):** set the Vercel project root to `backend/`. `vercel.json`
-  builds the Nest app and routes every request to `api/index.js`, which runs the
-  compiled app as one serverless function. Configure `DATABASE_URL`,
-  `JWT_SECRET`, `ADMIN_JWT_SECRET`, and any feature env vars in Vercel. Run
-  `npm run migration:run` against the same database before deploying schema
-  changes; Vercel does not use `startup.sh`. Use the
+  applies pending database migrations before building the Nest app, then routes
+  every request to `api/index.js`, which runs the compiled app as one serverless
+  function. Configure `DATABASE_URL`, `JWT_SECRET`, `ADMIN_JWT_SECRET`, and any
+  feature env vars in Vercel. The build needs database access so migrations can
+  finish before deployment; Vercel does not use `startup.sh`. Use the
   Neon **pooled** connection string. Vercel is serverless, so Socket.IO
   (calls), in-process `@Cron` jobs, and local `uploads/` are not durable; use
   external storage and an external scheduler/worker for those features.

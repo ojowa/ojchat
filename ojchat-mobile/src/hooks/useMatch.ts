@@ -1,9 +1,11 @@
+import axios from 'axios';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { matchApi } from '../services/api/matchApi';
 import { isNetworkError } from '../services/api/apiClient';
 import { Outbox } from '../sync/Outbox';
 import { NetworkManager } from '../sync/NetworkManager';
 import { useAppStore } from '../store';
+import { logger } from '../utils/logger';
 
 /**
  * Sends a swipe directly, or queues it durably when the device is offline or
@@ -54,7 +56,24 @@ function sendOrQueue(
 export function useMatchFeed(page = 1) {
   return useQuery({
     queryKey: ['matchFeed', page],
-    queryFn: () => matchApi.getFeed(page),
+    queryFn: async () => {
+      try {
+        return await matchApi.getFeed(page);
+      } catch (error) {
+        const response = axios.isAxiosError<{
+          error?: { message?: string; requestId?: string };
+        }>(error)
+          ? error.response
+          : undefined;
+        logger.error('Match feed request failed', {
+          status: response?.status,
+          requestId: response?.data?.error?.requestId,
+          serverMessage: __DEV__ ? response?.data?.error?.message : undefined,
+          message: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+    },
     staleTime: 60000,
   });
 }

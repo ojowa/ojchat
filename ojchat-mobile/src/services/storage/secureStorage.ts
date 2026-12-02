@@ -50,7 +50,7 @@ export const secureStorage = {
       Keychain.setGenericPassword(key, value, {
         service: `${SERVICE_NAME}.${key}`,
         accessible: Keychain.ACCESSIBLE.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-        securityLevel: Keychain.SECURITY_LEVEL.SECURE_HARDWARE,
+        securityLevel: Keychain.SECURITY_LEVEL.SECURE_SOFTWARE,
       }),
     );
   },
