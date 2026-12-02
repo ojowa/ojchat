@@ -44,7 +44,7 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
       apiClient
         .get(ENDPOINTS.MATCHING.PROFILE_VIEWERS, { params: { filter: 'discovery' } })
         .then((r) => r.data),
-    enabled: isPremium === true,
+    enabled: true,
   });
 
   const viewers: ProfileViewer[] = (viewersData?.viewers || []).map((v: any) => ({
