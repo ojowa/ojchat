@@ -37,13 +37,14 @@ export class Outbox {
 
   @Column({ type: 'int', default: 0 }) attempts: number;
 
-  @Column({ type: 'int', default: 5 }) maxAttempts: number;
+  @Column({ type: 'int', default: 5, name: 'max_attempts' }) maxAttempts: number;
 
   @Column({ type: 'text', nullable: true }) error: string | null;
 
-  @CreateDateColumn() createdAt: Date;
+  @CreateDateColumn({ name: 'created_at' }) createdAt: Date;
 
-  @UpdateDateColumn() updatedAt: Date;
+  @UpdateDateColumn({ name: 'updated_at' }) updatedAt: Date;
 
-  @Column({ type: 'timestamptz', nullable: true }) processedAt: Date | null;
+  @Column({ type: 'timestamptz', nullable: true, name: 'processed_at' })
+  processedAt: Date | null;
 }
