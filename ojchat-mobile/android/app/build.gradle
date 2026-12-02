@@ -78,6 +78,12 @@ android {
         buildConfig = true
     }
 
+    packagingOptions {
+        jniLibs {
+            pickFirsts += ["**/libcrypto.so"]
+        }
+    }
+
     namespace "com.ojchat.app"
     defaultConfig {
         applicationId "com.ojchat.app"

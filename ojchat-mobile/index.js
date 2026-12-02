@@ -1,6 +1,2 @@
-// Re-export from index.ts so Metro can find index.js as entry point
-import { AppRegistry } from 'react-native';
-
-import App from './src/app/App';
-
-AppRegistry.registerComponent('OjchatApp', () => App);
+// Keep Metro's default JavaScript entry point aligned with the TypeScript entry.
+import './index.ts';

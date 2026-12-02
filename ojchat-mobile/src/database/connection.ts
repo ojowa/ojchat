@@ -134,8 +134,11 @@ async function openDatabaseHandle(): Promise<DB> {
     const { getDbKeyForSqlite } = await import('../services/crypto/KeyManager');
     key = await getDbKeyForSqlite();
   } catch (error) {
-    console.error('[ojchat] Could not read the database key; opening ojchat.db without one', error);
-    return open({ name: DB_NAME });
+    console.error(
+      '[ojchat] Could not read the database key; refusing to open ojchat.db without one',
+      error,
+    );
+    throw error;
   }
 
   try {
