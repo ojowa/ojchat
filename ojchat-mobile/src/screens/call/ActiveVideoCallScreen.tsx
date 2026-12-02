@@ -59,7 +59,7 @@ export const ActiveVideoCallScreen: React.FC<ActiveVideoCallScreenProps> = ({
 
   useEffect(() => {
     if (isInitiator && callerId) {
-      startCall(callerId, 'video').catch((err: any) => {
+      startCall(callerId, 'video', conversationId).catch((err: any) => {
         setCallError(err.message || 'Failed to start call');
         Alert.alert(
           'Call Failed',
@@ -68,7 +68,7 @@ export const ActiveVideoCallScreen: React.FC<ActiveVideoCallScreenProps> = ({
         );
       });
     }
-  }, [callerId, isInitiator]);
+  }, [callerId, conversationId, isInitiator, startCall]);
 
   const handleEndCall = useCallback(() => {
     endCall();

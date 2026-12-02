@@ -26,13 +26,19 @@ export class CallsService {
       callerId,
       recipientId: data.recipientId,
       callType: data.callType,
+      conversationId: data.conversationId,
     });
     this.eventEmitter.emit('notification.send', {
       userId: data.recipientId,
       type: 'incoming_call',
       title: 'Incoming Call',
       body: `${data.callType === 'video' ? 'Video' : 'Voice'} call`,
-      data: { callId: saved.id, callerId, callType: data.callType },
+      data: {
+        callId: saved.id,
+        callerId,
+        callType: data.callType,
+        conversationId: data.conversationId,
+      },
     });
     return saved;
   }

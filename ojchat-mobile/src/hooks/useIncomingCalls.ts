@@ -43,6 +43,7 @@ export function useIncomingCalls() {
         navigation.navigate('IncomingCall', {
           callId: data.callId,
           callerId: data.callerId,
+          conversationId: data.conversationId,
           callerName,
           callerAvatar,
           callType: data.callType,

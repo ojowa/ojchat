@@ -44,6 +44,7 @@ import { throttle } from '../../utils/throttle';
 import { matchApi } from '../../services/api/matchApi';
 import SocketManager from '../../socket/SocketManager';
 import { logger } from '../../utils/logger';
+import { formatMessageDateTime } from '../../utils/dateUtils';
 
 type FeedItem =
   | Message
@@ -78,6 +79,24 @@ function callsToMessages(calls: CallEvent[], userId: string): FeedItem[] {
       content,
     };
   });
+}
+
+function getCallTimestamp(call: CallEvent): string {
+  return [call.startedAt, call.createdAt, call.connectedAt, call.endedAt].find(
+    (timestamp) => !!timestamp && Number.isFinite(Date.parse(timestamp)),
+  ) || '';
+}
+
+function getFeedItemTimestamp(item: FeedItem): number {
+  if ('startedAt' in item) {
+    const timestamp = getCallTimestamp(item);
+    return timestamp ? Date.parse(timestamp) : 0;
+  }
+
+  const timestamp = [item.createdAt, item.updatedAt].find(
+    (value) => !!value && Number.isFinite(Date.parse(value)),
+  );
+  return timestamp ? Date.parse(timestamp) : 0;
 }
 
 export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> = ({
@@ -353,21 +372,9 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     const serverIds = new Set(messages.map((m) => m.id));
     const localOnly = localUnsent.filter((m) => !serverIds.has(m.id));
 
-    const result = [...messages, ...localOnly, ...callEvents].sort((a, b) => {
-      const aTime =
-        'createdAt' in a
-          ? new Date(a.createdAt).getTime()
-          : 'startedAt' in a
-            ? new Date(a.startedAt).getTime()
-            : 0;
-      const bTime =
-        'createdAt' in b
-          ? new Date(b.createdAt).getTime()
-          : 'startedAt' in b
-            ? new Date(b.startedAt).getTime()
-            : 0;
-      return bTime - aTime;
-    });
+    const result = [...messages, ...localOnly, ...callEvents].sort(
+      (a, b) => getFeedItemTimestamp(b) - getFeedItemTimestamp(a),
+    );
     logger.debug('[ConversationScreen] feed:', result.length, 'items');
     return result;
   }, [messages, callEvents, localUnsent]);
@@ -513,15 +520,11 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     ({ item }: { item: FeedItem }) => {
       if (item.type === 'call') {
         const callItem = item as CallEvent & { content: string };
+        const callTime = formatMessageDateTime(getCallTimestamp(callItem));
         return (
           <View style={styles.callEvent}>
             <Text style={styles.callEventText}>{callItem.content}</Text>
-            <Text style={styles.callEventTime}>
-              {new Date(callItem.startedAt).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}
-            </Text>
+            {callTime ? <Text style={styles.callEventTime}>{callTime}</Text> : null}
           </View>
         );
       }

@@ -51,6 +51,7 @@ export type RootStackParamList = {
     callerName?: string;
     callerAvatar?: string;
     callType: 'voice' | 'video';
+    conversationId?: string;
   };
   ActiveVoiceCall: {
     callerId: string;

@@ -19,7 +19,11 @@ class WebRTCManager {
     return WebRTCManager.instance;
   }
 
-  async startCall(peerId: string, type: 'audio' | 'video'): Promise<void> {
+  async startCall(
+    peerId: string,
+    type: 'audio' | 'video',
+    conversationId?: string,
+  ): Promise<void> {
     try {
       const localStream = await this.fetchLocalStream(type);
       const peerConnection = this.createPeerConnection();
@@ -55,6 +59,7 @@ class WebRTCManager {
         callId,
         calleeId: peerId,
         callType: type,
+        conversationId,
       });
 
       SocketManager.getInstance().emit(SOCKET_EVENTS.SDP_OFFER, {

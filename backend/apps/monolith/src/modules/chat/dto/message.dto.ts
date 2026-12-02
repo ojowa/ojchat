@@ -10,7 +10,18 @@ export class MessageDto {
   @IsString() content: string;
   @IsOptional()
   @IsString()
-  @IsIn(['text', 'image', 'video', 'voice', 'audio', 'gif', 'call', 'video_call', 'voice_call'])
+  @IsIn([
+    'text',
+    'image',
+    'video',
+    'voice',
+    'audio',
+    'gif',
+    'call',
+    'video_call',
+    'voice_call',
+    'missed_call',
+  ])
   type?: string;
   @IsOptional() @IsString() mediaUrl?: string;
   @IsOptional() @IsNumber() duration?: number;

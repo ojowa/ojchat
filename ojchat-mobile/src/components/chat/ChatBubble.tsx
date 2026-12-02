@@ -6,6 +6,7 @@ import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 import { Message } from '../../types/chat';
 import { VoiceMessage } from './VoiceMessage';
+import { formatMessageDateTime, formatMessageTime } from '../../utils/dateUtils';
 
 interface ChatBubbleProps {
   message: Message;
@@ -79,6 +80,10 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
   };
 
   const replyContent = typeof message.replyTo === 'object' ? message.replyTo?.content : undefined;
+  const messageTime =
+    message.type === 'call'
+      ? formatMessageDateTime(message.createdAt) || formatMessageDateTime(message.updatedAt)
+      : formatMessageTime(message.createdAt) || formatMessageTime(message.updatedAt);
 
   return (
     <TouchableOpacity onLongPress={handleLongPress} activeOpacity={0.8}>
@@ -101,12 +106,7 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
           </View>
         )}
         <View style={styles.footer}>
-          <Text style={styles.time}>
-            {new Date(message.createdAt).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            })}
-          </Text>
+          {messageTime ? <Text style={styles.time}>{messageTime}</Text> : null}
           {isOwn && message.status === 'failed' ? (
             <TouchableOpacity
               onPress={() => onRetry?.(message.id)}

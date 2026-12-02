@@ -46,9 +46,12 @@ export function useWebRTC() {
     setCallDuration(0);
   }, []);
 
-  const startCall = useCallback(async (peerId: string, type: 'audio' | 'video') => {
-    await webrtcManager.current.startCall(peerId, type);
-  }, []);
+  const startCall = useCallback(
+    async (peerId: string, type: 'audio' | 'video', conversationId?: string) => {
+      await webrtcManager.current.startCall(peerId, type, conversationId);
+    },
+    [],
+  );
 
   const acceptCall = useCallback(
     async (

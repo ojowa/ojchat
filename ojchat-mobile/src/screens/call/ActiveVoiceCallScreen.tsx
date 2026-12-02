@@ -52,7 +52,7 @@ export const ActiveVoiceCallScreen: React.FC<ActiveVoiceCallScreenProps> = ({
 
   useEffect(() => {
     if (isInitiator && callerId) {
-      startCall(callerId, 'audio').catch((err: any) => {
+      startCall(callerId, 'audio', conversationId).catch((err: any) => {
         setCallError(err.message || 'Failed to start call');
         Alert.alert(
           'Call Failed',
@@ -61,7 +61,7 @@ export const ActiveVoiceCallScreen: React.FC<ActiveVoiceCallScreenProps> = ({
         );
       });
     }
-  }, [callerId, isInitiator]);
+  }, [callerId, conversationId, isInitiator, startCall]);
 
   const handleEndCall = useCallback(() => {
     endCall();

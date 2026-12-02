@@ -98,7 +98,8 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   @SubscribeMessage('call.initiated')
   handleCallInitiated(
     @ConnectedSocket() client: Socket,
-    @MessageBody() data: { callId: string; calleeId: string; callType: string },
+    @MessageBody()
+    data: { callId: string; calleeId: string; callType: string; conversationId?: string },
   ) {
     const callerId = client.data.userId as string | undefined;
     if (!callerId) return;
@@ -115,6 +116,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       callId: data.callId,
       callerId,
       callType: data.callType,
+      conversationId: data.conversationId,
     });
 
     client.join(data.callId);

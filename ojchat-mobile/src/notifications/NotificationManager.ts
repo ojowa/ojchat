@@ -227,6 +227,7 @@ export class NotificationManager {
           callerId: data.callerId,
           callerName: data.callerName,
           callType: data.callType === 'video' ? 'video' : 'voice',
+          conversationId: data.conversationId,
         });
         break;
       case 'like':

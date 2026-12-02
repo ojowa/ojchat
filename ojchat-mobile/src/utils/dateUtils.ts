@@ -14,9 +14,24 @@ export function formatRelativeTime(dateString: string): string {
   return date.toLocaleDateString();
 }
 
-export function formatMessageTime(dateString: string): string {
-  const date = new Date(dateString);
+export function formatMessageTime(dateString: string | Date | null | undefined): string {
+  if (!dateString) return '';
+  const date = dateString instanceof Date ? dateString : new Date(dateString);
+  if (!Number.isFinite(date.getTime())) return '';
   return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+export function formatMessageDateTime(dateString: string | Date | null | undefined): string {
+  if (!dateString) return '';
+  const date = dateString instanceof Date ? dateString : new Date(dateString);
+  if (!Number.isFinite(date.getTime())) return '';
+  return date.toLocaleString([], {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 export function formatCallDuration(seconds: number): string {

@@ -1,4 +1,5 @@
 import React from 'react';
+import axios from 'axios';
 import {
   View,
   Text,
@@ -53,9 +54,19 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
     if (conversationId) {
       const label = callType === 'video' ? 'Missed video call' : 'Missed voice call';
       apiClient
-        .post(ENDPOINTS.CHAT.SEND(conversationId), { content: label, type: 'missed_call' })
+        .post(ENDPOINTS.CHAT.SEND(conversationId), { content: label, type: 'call' })
         .catch((err) => {
+          const response = axios.isAxiosError<{
+            message?: string | string[];
+            error?: { message?: string | string[]; requestId?: string };
+          }>(err)
+            ? err.response
+            : undefined;
+          const serverMessage = response?.data?.error?.message ?? response?.data?.message;
           logger.warn('Failed to log missed call', {
+            status: response?.status,
+            requestId: response?.data?.error?.requestId,
+            serverMessage: Array.isArray(serverMessage) ? serverMessage.join('; ') : serverMessage,
             message: err instanceof Error ? err.message : String(err),
           });
         });

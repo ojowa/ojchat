@@ -77,13 +77,18 @@ describe('CallsGateway authorization', () => {
       calleeId: 'callee-1',
       callerId: 'spoofed-someone-else',
       callType: 'video',
+      conversationId: 'conversation-1',
     } as any);
 
     expect(emitted).toHaveLength(1);
     expect(emitted[0]).toMatchObject({
       socketId: 'socket-callee',
       event: 'call.ringing',
-      data: { callId: 'call-1', callerId: 'caller-1' },
+      data: {
+        callId: 'call-1',
+        callerId: 'caller-1',
+        conversationId: 'conversation-1',
+      },
     });
   });
 

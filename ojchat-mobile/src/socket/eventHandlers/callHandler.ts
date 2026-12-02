@@ -18,12 +18,14 @@ export class CallHandler {
   onIncomingCall = (data: {
     callId: string;
     callerId: string;
+    conversationId?: string;
     callType: 'audio' | 'video';
   }): void => {
     if (this.onIncomingCallCallback) {
       this.onIncomingCallCallback({
         callId: data.callId,
         callerId: data.callerId,
+        conversationId: data.conversationId,
         callerName: '',
         callType: data.callType,
         status: 'ringing',

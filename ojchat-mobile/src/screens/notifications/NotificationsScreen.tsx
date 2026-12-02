@@ -155,6 +155,7 @@ const NotificationsScreen: React.FC = ({ navigation }: any) => {
           callId: data.callId,
           callerId: data.callerId,
           callType: data.callType === 'video' ? 'video' : 'voice',
+          conversationId: data.conversationId,
         });
       }
     }

@@ -21,6 +21,7 @@ export interface ICEConfig {
 export interface CallData {
   callId: string;
   callerId: string;
+  conversationId?: string;
   callerName: string;
   callerAvatar?: string;
   callType: 'audio' | 'video';

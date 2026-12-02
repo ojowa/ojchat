@@ -35,6 +35,7 @@ export interface CallEvent {
   endedAt: string | null;
   duration: number | null;
   startedAt: string;
+  createdAt?: string;
 }
 
 export interface Reaction {
