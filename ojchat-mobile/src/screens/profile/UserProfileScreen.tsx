@@ -166,6 +166,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
   // screen keeps working against older/flat responses.
   const raw = profile as any;
   const p = (raw?.profile ?? raw ?? {}) as any;
+  const canSwipe = (raw?.profile === undefined || raw.profile !== null) && p.isActive !== false;
   const age = p.age ?? raw?.age ?? (p.dateOfBirth ? calculateAge(p.dateOfBirth) : null);
   const photos = raw?.photos || p.photos || [];
   const interests = p.interests || [];
@@ -364,7 +365,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
         </View>
 
         {/* Action Buttons for Unmatched */}
-        {!isMatched && (
+        {!isMatched && canSwipe ? (
           <View style={styles.actions}>
             <Animated.View style={[{ transform: [{ scale: passScale }] }]}>
               <TouchableOpacity
@@ -385,7 +386,11 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
               </TouchableOpacity>
             </Animated.View>
           </View>
-        )}
+        ) : !isMatched ? (
+          <View style={styles.unavailableProfile}>
+            <Text style={styles.unavailableProfileText}>This profile is no longer available.</Text>
+          </View>
+        ) : null}
 
         <View style={styles.bottomSpacer} />
       </ScrollView>
@@ -520,6 +525,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xl,
     paddingVertical: spacing.xl,
+  },
+  unavailableProfile: {
+    alignItems: 'center',
+    paddingVertical: spacing.xl,
+  },
+  unavailableProfileText: {
+    ...typography.body,
+    color: colors.textSecondary,
   },
   passButton: {
     width: 64,
