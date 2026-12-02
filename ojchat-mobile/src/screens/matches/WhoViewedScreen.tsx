@@ -17,18 +17,7 @@ import type { RootStackScreenProps } from '../../navigation/types';
 import SocketManager from '../../socket/SocketManager';
 
 import { logger } from '../../utils/logger';
-interface ProfileViewer {
-  id: string;
-  userId: string;
-  fullName: string;
-  avatar?: string;
-  viewedAt: string;
-  isRead: boolean;
-}
-
-interface ProfileViewersResponse {
-  viewers?: ProfileViewer[];
-}
+import { ProfileViewer, ProfileViewersResponse } from '../../types/profile-view';
 
 export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ navigation }) => {
   const appState = useRef(AppState.currentState);
