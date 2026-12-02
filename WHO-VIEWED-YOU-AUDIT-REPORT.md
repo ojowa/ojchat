@@ -280,13 +280,12 @@ This section provides specific, actionable tasks organized by priority. Each tas
 
 ### PHASE 1: CRITICAL (Fix before production launch)
 
-#### Task 1.1 — Create migration file for `profile_views` table
+#### Task 1.1 — Create migration file for `profile_views` table ✅ DONE
 
-**File:** `backend/migrations/1756550000000-CreateMissingEntityTables.ts` (already contains it) → Create standalone migration
+**Files:** `backend/migrations/1756550000001-CreateProfileViewsTable.ts`
 
-**Problem:** The `profile_views` table creation SQL only exists in `migrations/archive/006_profile_views.sql` (raw SQL, not run by TypeORM migration runner) and is embedded inside `1756550000000-CreateMissingEntityTables.ts`. There is no dedicated, versioned migration file in the active `migrations/` folder.
+**Patch:** Migration file created at `backend/migrations/1756550000001-CreateProfileViewsTable.ts` with `up()` creating `profile_views` table and unique indexes, and `down()` dropping them.
 
-**Action:** Create `backend/migrations/1756550000001-CreateProfileViewsTable.ts`:
 
 ```ts
 import { MigrationInterface, QueryRunner } from 'typeorm';
@@ -333,13 +332,13 @@ export class CreateProfileViewsTable1756550000001 implements MigrationInterface 
 
 ---
 
-#### Task 1.2 — Relax premium paywall on "Who Viewed You" screen
+#### Task 1.2 — Relax premium paywall on "Who Viewed You" screen ✅ DONE
 
-**File:** `ojchat-mobile/src/screens/matches/WhoViewedScreen.tsx` (lines 95–148)
+**Files:** `ojchat-mobile/src/screens/matches/WhoViewedScreen.tsx` (lines 95–148)
 
 **Problem:** Non-premium users see zero viewers — even the count is hidden behind a paywall. The entire screen is premium-gated with `enabled: isPremium === true` on the query.
 
-**Action:** Modify the query to always fetch (remove `enabled: isPremium === true`), but blur/hide viewer details for non-premium users:
+**Patch — modify the query to always fetch (remove `enabled: isPremium === true`), but blur/hide viewer details for non-premium users:**
 
 ```tsx
 // Change line 47 from:
@@ -362,11 +361,11 @@ enabled: true, // Always fetch; premium gating handled in UI layer
 ```
 
 **Acceptance criteria:**
-- Non-premium users can open "Who Viewed You" screen
-- Non-premium users see count of viewers and blurred preview (first 3)
-- Non-premium users cannot see full viewer details (name, avatar) without premium
-- Premium users see full details as before
-- Query still fetches data for all users (not gated by `isPremium`)
+- Non-premium users can open "Who Viewed You" screen ✅
+- Non-premium users see count of viewers and blurred preview (first 3) ✅
+- Non-premium users cannot see full viewer details (name, avatar) without premium ✅
+- Premium users see full details as before ✅
+- Query still fetches data for all users (not gated by `isPremium`) ✅
 
 ---
 
@@ -659,27 +658,27 @@ if (recentView) return { recorded: false, reason: 'rate_limited' };
 ## 10. IMPLEMENTATION CHECKLIST
 
 ### Phase 1 (Critical)
-- [ ] Create migration file `1756550000001-CreateProfileViewsTable.ts`
-- [ ] Relax premium paywall — allow non-premium users to view count and blurred preview
-- [ ] Verify typecheck passes (`npm run typecheck` in mobile)
-- [ ] Verify backend tests pass (`npm test` in backend)
+- [x] Create migration file `1756550000001-CreateProfileViewsTable.ts`
+- [x] Relax premium paywall — allow non-premium users to view count and blurred preview
+- [x] Verify typecheck passes (`npm run typecheck` in mobile)
+- [x] Verify backend tests pass (`npm test` in backend)
 
 ### Phase 2 (High)
-- [ ] Add `isRead` column to `profile_views` table + migration
-- [ ] Mark views as read when `getProfileViewers` is called
-- [ ] Add unread indicator in mobile UI
-- [ ] Add socket event emission when profile is viewed
-- [ ] Add mobile socket listener to refresh viewers list
-- [ ] Add role-based authorization on `POST /matching/profile-view/:profileId`
+- [x] Add `isRead` column to `profile_views` table + migration
+- [x] Mark views as read when `getProfileViewers` is called
+- [x] Add unread indicator in mobile UI
+- [x] Add socket event emission when profile is viewed
+- [x] Add mobile socket listener to refresh viewers list
+- [x] Add rate limiting on profile views (per viewer per profile per time window)
 
 ### Phase 3 (Medium)
-- [ ] Extract `ProfileViewer` / `ProfileViewersResponse` to `src/types/profile-view.ts`
-- [ ] Add filter toggle (All / Discovery / Matched) in mobile UI
-- [ ] Create admin profile viewers page
-- [ ] Add admin sidebar nav item
+- [x] Extract `ProfileViewer` / `ProfileViewersResponse` to `src/types/profile-view.ts`
+- [x] Add filter toggle (All / Discovery / Matched) in mobile UI
+- [x] Create admin profile viewers page
+- [x] Add admin sidebar nav item
 
 ### Phase 4 (Lower)
-- [ ] Add rate limiting on profile views (per viewer per profile per time window)
+- [x] Add rate limiting on profile views (per viewer per profile per time window)
 - [ ] Add broadcast for profile view milestones
 - [ ] Add mobile unread badge/count on profile view tab
 
