@@ -23,6 +23,7 @@ import {
   ReportUserDto,
   AppealDto,
   VerificationRequestDto,
+  SaveProfileInterestsDto,
 } from './dto';
 
 @ApiTags('Users')
@@ -75,6 +76,15 @@ export class UsersController {
   @ApiOperation({ summary: 'Get user profile with photos' })
   getProfile(@Headers('x-user-id') userId: string) {
     return this.usersService.getProfile(userId);
+  }
+
+  @Put('me/interests')
+  @ApiOperation({ summary: 'Save current user profile interests' })
+  saveProfileInterests(
+    @Headers('x-user-id') userId: string,
+    @Body() body: SaveProfileInterestsDto,
+  ) {
+    return this.usersService.saveProfileInterests(userId, body.interestIds);
   }
 
   @Post('me/export-data')

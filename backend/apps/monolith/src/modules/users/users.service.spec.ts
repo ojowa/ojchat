@@ -1,5 +1,5 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
+import { getDataSourceToken, getRepositoryToken } from '@nestjs/typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { UsersService } from './users.service';
 import { DeckCacheService } from '../matching/deck-cache.service';
@@ -53,11 +53,28 @@ const makeProfile = () => ({
   prompts: [],
 });
 
-describe('UsersService.getPublicProfile (privacy redaction)', () => {
+describe('UsersService profiles and interests', () => {
   let service: UsersService;
   let moduleRef: TestingModule;
+  const transactionManager = {
+    findOne: jest.fn(),
+    find: jest.fn(),
+    create: jest.fn((_entity: any, data: any) => data),
+    save: jest.fn(async (_entity: any, entity: any) => entity),
+    delete: jest.fn().mockResolvedValue(undefined),
+    insert: jest.fn().mockResolvedValue(undefined),
+  };
 
   beforeEach(async () => {
+    transactionManager.findOne.mockReset();
+    transactionManager.find.mockReset();
+    transactionManager.create.mockReset().mockImplementation((_entity: any, data: any) => data);
+    transactionManager.save
+      .mockReset()
+      .mockImplementation(async (_entity: any, entity: any) => entity);
+    transactionManager.delete.mockReset().mockResolvedValue(undefined);
+    transactionManager.insert.mockReset().mockResolvedValue(undefined);
+
     moduleRef = await Test.createTestingModule({
       providers: [
         UsersService,
@@ -78,6 +95,14 @@ describe('UsersService.getPublicProfile (privacy redaction)', () => {
         { provide: getRepositoryToken(Interest), useValue: {} },
         { provide: getRepositoryToken(ProfileInterest), useValue: { find: jest.fn() } },
         { provide: getRepositoryToken(Match), useValue: { find: jest.fn(), update: jest.fn() } },
+        {
+          provide: getDataSourceToken(),
+          useValue: {
+            transaction: jest.fn((work: (manager: typeof transactionManager) => unknown) =>
+              work(transactionManager),
+            ),
+          },
+        },
         { provide: EventEmitter2, useValue: { emit: jest.fn() } },
         {
           // The deck cache (audit B4). Disabled by default: without
@@ -138,6 +163,60 @@ describe('UsersService.getPublicProfile (privacy redaction)', () => {
     const serialized = JSON.stringify(result);
     expect(serialized).not.toContain('ada@example.com');
     expect(serialized).not.toContain('+15550000000');
+  });
+
+  it('includes saved interests when loading the current profile', async () => {
+    const profileInterestRepo = moduleRef.get<any>(getRepositoryToken(ProfileInterest));
+    profileInterestRepo.find.mockResolvedValue([
+      { interest: { id: 'interest-1', name: 'Reading', category: 'Arts' } },
+    ]);
+
+    const result = await service.getProfile('user-2');
+
+    expect(result.profile?.interests).toEqual([
+      { id: 'interest-1', name: 'Reading', category: 'Arts' },
+    ]);
+  });
+
+  it('saves selected interests and returns the persisted selection', async () => {
+    transactionManager.findOne.mockResolvedValue(makeProfile());
+    transactionManager.find.mockResolvedValue([{ id: 'interest-1' }]);
+    const profileInterestRepo = moduleRef.get<any>(getRepositoryToken(ProfileInterest));
+    profileInterestRepo.find.mockResolvedValue([
+      { interest: { id: 'interest-1', name: 'Reading', category: 'Arts' } },
+    ]);
+
+    const result = await service.saveProfileInterests('user-2', ['interest-1']);
+
+    expect(transactionManager.delete).toHaveBeenCalledWith(ProfileInterest, {
+      profileId: 'profile-2',
+    });
+    expect(transactionManager.insert).toHaveBeenCalledWith(ProfileInterest, [
+      { profileId: 'profile-2', interestId: 'interest-1' },
+    ]);
+    expect(result.interests).toEqual([{ id: 'interest-1', name: 'Reading', category: 'Arts' }]);
+  });
+
+  it('rejects unknown interests without deleting the current selection', async () => {
+    transactionManager.findOne.mockResolvedValue(makeProfile());
+    transactionManager.find.mockResolvedValue([]);
+
+    await expect(service.saveProfileInterests('user-2', ['missing-interest'])).rejects.toThrow(
+      'One or more selected interests are unavailable',
+    );
+    expect(transactionManager.delete).not.toHaveBeenCalled();
+  });
+
+  it('clears all interests when an empty selection is saved', async () => {
+    transactionManager.findOne.mockResolvedValue(makeProfile());
+
+    const result = await service.saveProfileInterests('user-2', []);
+
+    expect(transactionManager.delete).toHaveBeenCalledWith(ProfileInterest, {
+      profileId: 'profile-2',
+    });
+    expect(transactionManager.insert).not.toHaveBeenCalled();
+    expect(result.interests).toEqual([]);
   });
 
   it('ends the match and tells both devices to purge the thread (audit H4)', async () => {

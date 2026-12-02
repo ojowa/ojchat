@@ -20,6 +20,7 @@ export const ENDPOINTS = {
   },
   USERS: {
     ME: '/users/me',
+    MY_INTERESTS: '/users/me/interests',
     PUBLIC: (id: string) => `/users/${id}`,
     PREFERENCES: '/users/me/preferences',
     PROMPTS: '/users/me/prompts',

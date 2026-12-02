@@ -8,3 +8,4 @@ export * from './block-user.dto';
 export * from './report-user.dto';
 export * from './appeal.dto';
 export * from './verification-request.dto';
+export * from './save-profile-interests.dto';

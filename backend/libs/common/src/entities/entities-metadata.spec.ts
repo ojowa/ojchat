@@ -8,6 +8,7 @@ import {
   Match,
   Boost,
   Profile,
+  ProfileInterest,
   UserPreference,
 } from './index';
 
@@ -93,5 +94,15 @@ describe('entity metadata', () => {
 
     expect(found).toBeDefined();
     expect(found!.type).toBe('uuid');
+  });
+
+  it('uses UUID types for profile-interest relation ids', () => {
+    const metadata = ds.getMetadata(ProfileInterest);
+
+    for (const propertyName of ['profileId', 'interestId']) {
+      const column = metadata.columns.find((item) => item.propertyName === propertyName);
+      expect(column).toBeDefined();
+      expect(column!.type).toBe('uuid');
+    }
   });
 });

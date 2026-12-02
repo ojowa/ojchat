@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { InjectDataSource, InjectRepository } from '@nestjs/typeorm';
+import { DataSource, In, Repository } from 'typeorm';
 import * as bcrypt from 'bcryptjs';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import {
@@ -44,6 +44,7 @@ export class UsersService {
     @InjectRepository(Match) private matchRepo: Repository<Match>,
     private readonly deckCache: DeckCacheService,
     private readonly eventEmitter: EventEmitter2,
+    @InjectDataSource() private readonly dataSource: DataSource,
   ) {}
 
   async getMe(userId: string) {
@@ -276,8 +277,57 @@ export class UsersService {
     const photos = profile
       ? await this.photoRepo.find({ where: { profileId: profile.id }, order: { order: 'ASC' } })
       : [];
+    const interests = profile ? await this.loadProfileInterests(profile.id) : [];
     const { passwordHash, ...userData } = user;
-    return { user: userData, profile: profile || null, photos };
+    return {
+      user: userData,
+      profile: profile ? { ...profile, interests } : null,
+      photos,
+    };
+  }
+
+  async saveProfileInterests(userId: string, interestIds: string[]) {
+    const uniqueIds = [...new Set(interestIds)];
+    if (uniqueIds.length > 10) {
+      throw new BadRequestException('You can select up to 10 interests');
+    }
+
+    const profileId = await this.dataSource.transaction(async (manager) => {
+      let profile = await manager.findOne(Profile, { where: { userId } });
+
+      if (uniqueIds.length > 0) {
+        const activeInterests = await manager.find(Interest, {
+          where: { id: In(uniqueIds), isActive: true },
+          select: ['id'],
+        });
+        if (activeInterests.length !== uniqueIds.length) {
+          throw new BadRequestException('One or more selected interests are unavailable');
+        }
+      }
+
+      if (!profile) {
+        if (uniqueIds.length === 0) return null;
+        const user = await manager.findOne(User, { where: { id: userId } });
+        if (!user) throw new NotFoundException('User not found');
+        profile = manager.create(Profile, { userId, firstName: user.fullName || 'User' });
+        profile = await manager.save(Profile, profile);
+      }
+
+      await manager.delete(ProfileInterest, { profileId: profile.id });
+      if (uniqueIds.length > 0) {
+        await manager.insert(
+          ProfileInterest,
+          uniqueIds.map((interestId) => ({ profileId: profile.id, interestId })),
+        );
+      }
+
+      return profile.id;
+    });
+
+    if (!profileId) return { interests: [] };
+
+    await this.deckCache.invalidate(userId);
+    return { interests: await this.loadProfileInterests(profileId) };
   }
 
   async exportData(userId: string) {

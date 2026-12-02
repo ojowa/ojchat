@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
+import { Alert, View, Text, StyleSheet, TouchableOpacity, useWindowDimensions } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useQueryClient } from '@tanstack/react-query';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import LinearGradient from 'react-native-linear-gradient';
 import { apiClient } from '../../services/api/apiClient';
+import { profileApi } from '../../services/api/profileApi';
 import { logger } from '../../utils/logger';
 import { ENDPOINTS } from '../../constants/endpoints';
 import { colors } from '../../theme/colors';
@@ -23,27 +25,50 @@ export const InterestSelectorScreen: React.FC<{ navigation: any; route: any }> =
   navigation,
   route,
 }) => {
-  const { selectedIds = [] } = route?.params || {};
+  const selectedIds = Array.isArray(route?.params?.selectedIds)
+    ? route.params.selectedIds
+    : undefined;
+  const queryClient = useQueryClient();
   const [allInterests, setAllInterests] = useState<Interest[]>([]);
-  const [selected, setSelected] = useState<Set<string>>(new Set(selectedIds));
+  const [selected, setSelected] = useState<Set<string>>(new Set(selectedIds || []));
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [activeCategory, setActiveCategory] = useState<string>('All');
 
   useEffect(() => {
-    apiClient
-      .get(ENDPOINTS.USERS.INTERESTS)
-      .then((res: any) => {
-        const data = res?.interests ? res : (res?.data ?? res);
-        const list = Array.isArray(data) ? data : data?.interests || [];
+    let cancelled = false;
+    const loadInterests = async () => {
+      try {
+        const response = await apiClient.get(ENDPOINTS.USERS.INTERESTS);
+        const data = response.data;
+        const list = Array.isArray(data) ? data : data?.interests;
+        if (!Array.isArray(list)) throw new Error('Interests response is invalid');
+        if (cancelled) return;
         setAllInterests(list);
         logger.debug('Interests loaded', { count: list.length });
-      })
-      .catch((err) => {
-        logger.warn('Failed to load interests', {
+        if (selectedIds === undefined) {
+          const profileData = await profileApi.getProfile();
+          if (cancelled) return;
+          const savedIds = profileData?.profile?.interests?.map(
+            (interest: Interest) => interest.id,
+          );
+          setSelected(new Set(Array.isArray(savedIds) ? savedIds : []));
+        }
+      } catch (err) {
+        if (cancelled) return;
+        setLoadError(true);
+        logger.warn('Failed to load interests or current selection', {
           message: err instanceof Error ? err.message : String(err),
         });
-      })
-      .finally(() => setLoading(false));
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    };
+    void loadInterests();
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const toggleInterest = (id: string) => {
@@ -55,11 +80,20 @@ export const InterestSelectorScreen: React.FC<{ navigation: any; route: any }> =
     });
   };
 
-  const handleSave = () => {
-    navigation.navigate({
-      name: 'EditProfile',
-      params: { selectedInterests: Array.from(selected) },
-    });
+  const handleSave = async () => {
+    setSaving(true);
+    try {
+      await profileApi.saveInterests(Array.from(selected));
+      await queryClient.invalidateQueries({ queryKey: ['profile'] });
+      navigation.goBack();
+    } catch (error) {
+      logger.error('Failed to save profile interests', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+      Alert.alert('Error', 'Could not save your interests. Please try again.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const allCategories = ['All', ...new Set(allInterests.map((i) => i.category || 'Other'))];
@@ -128,6 +162,9 @@ export const InterestSelectorScreen: React.FC<{ navigation: any; route: any }> =
       </View>
 
       {/* Interests Grid */}
+      {loadError && (
+        <Text style={styles.loadError}>Could not load your interests. Please try again.</Text>
+      )}
       <FlashList
         data={rows}
         keyExtractor={(_, index) => String(index)}
@@ -162,18 +199,23 @@ export const InterestSelectorScreen: React.FC<{ navigation: any; route: any }> =
       {/* Save Button */}
       <View style={styles.saveContainer}>
         <TouchableOpacity
-          style={[styles.saveButton, selected.size === 0 && styles.saveButtonDisabled]}
+          style={[styles.saveButton, (loading || loadError || saving) && styles.saveButtonDisabled]}
           onPress={handleSave}
-          disabled={selected.size === 0}
+          disabled={loading || loadError || saving}
           activeOpacity={0.8}
         >
           <LinearGradient
             colors={[colors.gradientStart, colors.gradientEnd]}
-            style={[styles.saveGradient, selected.size === 0 && styles.saveGradientDisabled]}
+            style={[
+              styles.saveGradient,
+              (loading || loadError || saving) && styles.saveGradientDisabled,
+            ]}
             start={{ x: 0, y: 0 }}
             end={{ x: 1, y: 0 }}
           >
-            <Text style={styles.saveButtonText}>Save Interests</Text>
+            <Text style={styles.saveButtonText}>
+              {saving ? 'Saving...' : loading ? 'Loading...' : 'Save Interests'}
+            </Text>
           </LinearGradient>
         </TouchableOpacity>
       </View>
@@ -305,5 +347,11 @@ const styles = StyleSheet.create({
   saveButtonText: {
     ...typography.button,
     color: colors.white,
+  },
+  loadError: {
+    ...typography.caption,
+    color: colors.error,
+    textAlign: 'center',
+    padding: spacing.md,
   },
 });

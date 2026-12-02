@@ -5,8 +5,8 @@ import { Interest } from './interest.entity';
 @Entity('profile_interests')
 export class ProfileInterest {
   @PrimaryGeneratedColumn('uuid') id: string;
-  @Column() profileId: string;
-  @Column() interestId: string;
+  @Column({ type: 'uuid' }) profileId: string;
+  @Column({ type: 'uuid' }) interestId: string;
   @ManyToOne(() => Profile, { onDelete: 'CASCADE' })
   @JoinColumn({ name: 'profileId' })
   profile: Profile;

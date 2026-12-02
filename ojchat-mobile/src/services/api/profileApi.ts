@@ -7,6 +7,11 @@ export const profileApi = {
     return response.data;
   },
 
+  async saveInterests(interestIds: string[]) {
+    const response = await apiClient.put(ENDPOINTS.USERS.MY_INTERESTS, { interestIds });
+    return response.data;
+  },
+
   async updateProfile(data: Record<string, any>) {
     const response = await apiClient.patch(ENDPOINTS.USERS.ME, data);
     return response.data;
