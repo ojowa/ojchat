@@ -68,7 +68,7 @@ export const ActiveVoiceCallScreen: React.FC<ActiveVoiceCallScreenProps> = ({
       const duration = formattedDuration || '0:00';
       const content = `Voice call - ${duration}`;
       apiClient
-        .post(ENDPOINTS.CHAT.SEND(conversationId), { content, type: 'voice_call' })
+        .post(ENDPOINTS.CHAT.SEND(conversationId), { content, type: 'call' })
         .catch((err) => {
           logger.warn('Failed to log voice call', {
             message: err instanceof Error ? err.message : String(err),

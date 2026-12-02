@@ -75,7 +75,7 @@ export const ActiveVideoCallScreen: React.FC<ActiveVideoCallScreenProps> = ({
       const duration = formattedDuration || '0:00';
       const content = `Video call - ${duration}`;
       apiClient
-        .post(ENDPOINTS.CHAT.SEND(conversationId), { content, type: 'video_call' })
+        .post(ENDPOINTS.CHAT.SEND(conversationId), { content, type: 'call' })
         .catch((err) => {
           logger.warn('Failed to log video call', {
             message: err instanceof Error ? err.message : String(err),
