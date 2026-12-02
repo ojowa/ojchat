@@ -81,8 +81,7 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
   useEffect(() => {
     const socketManager = SocketManager.getInstance();
     socketManager.onProfileViewed((data) => {
-      setRefreshing(true);
-      refetch().then(() => setRefreshing(false));
+      refetch();
     });
     return () => socketManager.offProfileViewed();
   }, [refetch]);
