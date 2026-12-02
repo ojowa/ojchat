@@ -64,10 +64,11 @@ interface AppState {
   addNewMatch: (match: Match) => void;
   removeMatch: (matchId: string | null, otherUserId: string | null) => void;
   clearPendingMatch: () => void;
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
 let queryClientRef: QueryClient | null = null;
+let logoutPromise: Promise<void> | null = null;
 export function bindQueryClient(client: QueryClient) {
   queryClientRef = client;
 }
@@ -298,72 +299,79 @@ export const useAppStore = create<AppState>()(
             };
           }),
         clearPendingMatch: () => set({ pendingNewMatch: null }),
-        logout: async () => {
-          // Socket teardown so the old account's connection can't receive
-          // events after logout (audit H2/C4).
-          SocketManager.getInstance().disconnect();
+        logout: () => {
+          if (logoutPromise) return logoutPromise;
 
-          // Stop the NetInfo listener so a new login cycle doesn't stack
-          // triggerSync calls (audit M2). Lazily imported to avoid pulling
-          // @react-native-community/netinfo into the module graph for tests.
-          const { NetworkManager } = await import('../sync/NetworkManager');
-          NetworkManager.teardown();
+          logoutPromise = (async () => {
+            // Socket teardown so the old account's connection can't receive
+            // events after logout (audit H2/C4).
+            SocketManager.getInstance().disconnect();
 
-          // Clear React Query cache so the next account never sees stale
-          // data from this account (audit C4 #2).
-          const queryClient = getQueryClient();
-          if (queryClient) queryClient.clear();
+            // Stop the NetInfo listener so a new login cycle doesn't stack
+            // triggerSync calls (audit M2). Lazily imported to avoid pulling
+            // @react-native-community/netinfo into the module graph for tests.
+            const { NetworkManager } = await import('../sync/NetworkManager');
+            NetworkManager.teardown();
 
-          // Wipe every app-owned table in the local database (audit C4 #1).
-          try {
-            await wipeLocalDatabase();
-          } catch (error) {
-            logger.warn('Failed to wipe local database on logout', {
-              message: error instanceof Error ? error.message : String(error),
+            // Clear React Query cache so the next account never sees stale
+            // data from this account (audit C4 #2).
+            const queryClient = getQueryClient();
+            if (queryClient) queryClient.clear();
+
+            // Wipe every app-owned table in the local database (audit C4 #1).
+            try {
+              await wipeLocalDatabase();
+            } catch (error) {
+              logger.warn('Failed to wipe local database on logout', {
+                message: error instanceof Error ? error.message : String(error),
+              });
+            }
+
+            // Wipe E2EE keys held in the database (audit C4 #3).
+            try {
+              await KeyManager.deleteAllKeys();
+            } catch (error) {
+              logger.warn('Failed to wipe crypto keys on logout', {
+                message: error instanceof Error ? error.message : String(error),
+              });
+            }
+
+            // Clear the Keychain / Keystore (tokens, db key, signing key,
+            // ratchet state, mmkv key) (audit C4 #4).
+            try {
+              await secureStorage.clear();
+            } catch (error) {
+              logger.warn('Failed to clear secure storage on logout', {
+                message: error instanceof Error ? error.message : String(error),
+              });
+            }
+
+            // Clear MMKV (non-sensitive persisted UI state).
+            try {
+              mmkvStorage.clearAll();
+            } catch (error) {
+              logger.warn('Failed to clear MMKV on logout', {
+                message: error instanceof Error ? error.message : String(error),
+              });
+            }
+
+            // Await token cleanup so the app can't be killed mid-wipe (audit M24).
+            await saveTokens(null, null);
+            set({
+              user: null,
+              token: null,
+              refreshToken: null,
+              isAuthenticated: false,
+              activeChatId: null,
+              unreadCounts: {},
+              totalUnread: 0,
+              matches: [],
+              pendingNewMatch: null,
             });
-          }
-
-          // Wipe E2EE keys held in the database (audit C4 #3).
-          try {
-            await KeyManager.deleteAllKeys();
-          } catch (error) {
-            logger.warn('Failed to wipe crypto keys on logout', {
-              message: error instanceof Error ? error.message : String(error),
-            });
-          }
-
-          // Clear the Keychain / Keystore (tokens, db key, signing key,
-          // ratchet state, mmkv key) (audit C4 #4).
-          try {
-            await secureStorage.clear();
-          } catch (error) {
-            logger.warn('Failed to clear secure storage on logout', {
-              message: error instanceof Error ? error.message : String(error),
-            });
-          }
-
-          // Clear MMKV (non-sensitive persisted UI state).
-          try {
-            mmkvStorage.clearAll();
-          } catch (error) {
-            logger.warn('Failed to clear MMKV on logout', {
-              message: error instanceof Error ? error.message : String(error),
-            });
-          }
-
-          // Await token cleanup so the app can't be killed mid-wipe (audit M24).
-          await saveTokens(null, null);
-          set({
-            user: null,
-            token: null,
-            refreshToken: null,
-            isAuthenticated: false,
-            activeChatId: null,
-            unreadCounts: {},
-            totalUnread: 0,
-            matches: [],
-            pendingNewMatch: null,
+          })().finally(() => {
+            logoutPromise = null;
           });
+          return logoutPromise;
         },
       }),
       {

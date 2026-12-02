@@ -1,17 +1,25 @@
-jest.mock('../../store', () => ({
-  useAppStore: {
-    getState: () => ({
-      token: null,
-      refreshToken: null,
-      setTokens: jest.fn(),
-      logout: jest.fn(),
-    }),
-  },
-}));
+jest.mock('../../store', () => {
+  const state = {
+    token: null,
+    refreshToken: null,
+    setTokens: jest.fn(),
+    logout: jest.fn().mockResolvedValue(undefined),
+  };
+  return { useAppStore: { getState: () => state } };
+});
 jest.mock('../../lib/network', () => ({ resolveApiUrl: jest.fn() }));
+jest.mock('../../utils/logger', () => ({ logger: { warn: jest.fn() } }));
 
-import { AxiosAdapter } from 'axios';
+import { AxiosAdapter, AxiosError } from 'axios';
+import { useAppStore } from '../../store';
+import { logger } from '../../utils/logger';
 import { apiClient } from './apiClient';
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  useAppStore.getState().token = null;
+  useAppStore.getState().refreshToken = null;
+});
 
 describe('apiClient multipart requests', () => {
   it('does not JSON-encode FormData using the default content type', async () => {
@@ -38,5 +46,32 @@ describe('apiClient multipart requests', () => {
 
     expect(requestData).toBe(formData);
     expect(contentType).toBe(false);
+  });
+});
+
+describe('apiClient token refresh', () => {
+  it('logs out once when concurrent requests fail to refresh without a refresh token', async () => {
+    useAppStore.getState().token = 'access-token';
+    const adapter: AxiosAdapter = async (config) => {
+      throw new AxiosError('Unauthorized', 'ERR_BAD_REQUEST', config, undefined, {
+        data: {},
+        status: 401,
+        statusText: 'Unauthorized',
+        headers: {},
+        config,
+      });
+    };
+
+    await Promise.all([
+      apiClient
+        .get('/private/one', { baseURL: 'https://api.example.test', adapter })
+        .catch(() => null),
+      apiClient
+        .get('/private/two', { baseURL: 'https://api.example.test', adapter })
+        .catch(() => null),
+    ]);
+
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(useAppStore.getState().logout).toHaveBeenCalledTimes(1);
   });
 });

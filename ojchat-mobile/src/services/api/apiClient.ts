@@ -62,6 +62,18 @@ async function performRefresh(): Promise<string> {
 
       useAppStore.getState().setTokens(tokens.accessToken, tokens.refreshToken ?? refreshToken);
       return tokens.accessToken;
+    } catch (refreshError) {
+      logger.warn('Token refresh failed, logging out', {
+        message: refreshError instanceof Error ? refreshError.message : String(refreshError),
+      });
+      try {
+        await useAppStore.getState().logout();
+      } catch (logoutError) {
+        logger.warn('Logout cleanup failed after token refresh', {
+          message: logoutError instanceof Error ? logoutError.message : String(logoutError),
+        });
+      }
+      throw refreshError;
     } finally {
       inflightRefresh = null;
     }
@@ -85,16 +97,15 @@ apiClient.interceptors.response.use(
 
     if (status === 401 && originalRequest && !originalRequest._retry) {
       originalRequest._retry = true;
+      const { token, refreshToken } = useAppStore.getState();
+      if (!token && !refreshToken) return Promise.reject(error);
+
       try {
         const accessToken = await performRefresh();
         originalRequest.headers = originalRequest.headers ?? ({} as any);
         (originalRequest.headers as any).Authorization = `Bearer ${accessToken}`;
         return apiClient.request(originalRequest);
       } catch (refreshError) {
-        logger.warn('Token refresh failed, logging out', {
-          message: refreshError instanceof Error ? refreshError.message : String(refreshError),
-        });
-        useAppStore.getState().logout();
         return Promise.reject(refreshError);
       }
     }
