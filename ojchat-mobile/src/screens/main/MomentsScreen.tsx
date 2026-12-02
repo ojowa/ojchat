@@ -429,8 +429,23 @@ const MomentsScreen: React.FC = () => {
           const uploadRes = await apiClient.post(ENDPOINTS.MEDIA.UPLOAD, formData);
           const uploaded = uploadRes.data?.data || uploadRes.data;
           uploadedUrl = uploaded?.url;
-        } catch {
-          Alert.alert('Error', 'Failed to upload media. Please try again.');
+        } catch (error) {
+          const uploadError = error as {
+            message?: string;
+            response?: {
+              status?: number;
+              data?: { error?: { message?: string }; message?: string };
+            };
+          };
+          const message =
+            uploadError.response?.data?.error?.message ||
+            uploadError.response?.data?.message ||
+            uploadError.message;
+          logger.error('Moment media upload failed', {
+            status: uploadError.response?.status,
+            message,
+          });
+          Alert.alert('Upload failed', message || 'Failed to upload media. Please try again.');
           return;
         }
       }

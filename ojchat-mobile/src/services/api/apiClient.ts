@@ -31,6 +31,9 @@ apiClient.interceptors.request.use(
     if (!config.baseURL) {
       config.baseURL = await getBaseURL();
     }
+    if (typeof FormData !== 'undefined' && config.data instanceof FormData) {
+      config.headers.setContentType(false);
+    }
     const { token } = useAppStore.getState();
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
