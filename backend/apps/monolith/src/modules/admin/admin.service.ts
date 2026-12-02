@@ -206,7 +206,14 @@ export class AdminService {
     flutterwave: { secretKey: '', publicKey: '', webhookSecret: '' },
     storageProvider: 'local',
     storageLocal: { uploadDir: '', baseUrl: 'http://localhost:3006/media/files' },
-    storageS3: { region: '', accessKeyId: '', secretAccessKey: '', bucket: '', endpoint: '' },
+    storageS3: {
+      region: '',
+      accessKeyId: '',
+      secretAccessKey: '',
+      bucket: '',
+      endpoint: '',
+      publicUrl: '',
+    },
     storageR2: { accountId: '', accessKeyId: '', secretAccessKey: '', bucket: '', publicUrl: '' },
   };
 

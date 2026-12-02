@@ -47,6 +47,52 @@ export default function SettingsPage() {
 
   const selectedCurrency = CURRENCIES.find((c) => c.code === (settings.currency || "NGN"));
 
+  const getStorageValidationError = () => {
+    const requiredFields =
+      settings.storageProvider === "r2"
+        ? [
+            ["Account ID", settings.storageR2?.accountId],
+            ["Bucket name", settings.storageR2?.bucket],
+            ["Access Key ID", settings.storageR2?.accessKeyId],
+            ["Secret Access Key", settings.storageR2?.secretAccessKey],
+            ["Public URL", settings.storageR2?.publicUrl],
+          ]
+        : settings.storageProvider === "s3"
+          ? [
+              ["Region", settings.storageS3?.region],
+              ["Bucket name", settings.storageS3?.bucket],
+              ["Access Key ID", settings.storageS3?.accessKeyId],
+              ["Secret Access Key", settings.storageS3?.secretAccessKey],
+            ]
+          : [];
+    const missingFields = requiredFields
+      .filter(([, value]) => !value?.trim())
+      .map(([label]) => label);
+
+    if (missingFields.length) {
+      return `${settings.storageProvider === "r2" ? "Cloudflare R2" : "AWS S3"} requires: ${missingFields.join(", ")}.`;
+    }
+
+    const publicUrl =
+      settings.storageProvider === "r2"
+        ? settings.storageR2?.publicUrl
+        : settings.storageProvider === "s3"
+          ? settings.storageS3?.publicUrl
+          : undefined;
+    if (publicUrl?.trim()) {
+      try {
+        const parsedUrl = new URL(publicUrl.trim());
+        if (parsedUrl.protocol !== "http:" && parsedUrl.protocol !== "https:") {
+          return "Public URL must use HTTP or HTTPS.";
+        }
+      } catch {
+        return "Public URL must be a valid HTTP or HTTPS URL.";
+      }
+    }
+
+    return null;
+  };
+
   useEffect(() => {
     setError(null);
     api.get<{ settings: SystemSettings }>("/admin/settings")
@@ -56,12 +102,25 @@ export default function SettingsPage() {
   }, []);
 
   const handleSave = async () => {
-    setSaving(true);
     setMessage("");
     setError(null);
+    const storageError = getStorageValidationError();
+    if (storageError) {
+      setError(storageError);
+      return;
+    }
+
+    setSaving(true);
     try {
       await api.put<{ updatedAt: string }>("/admin/settings", settings);
-      setMessage("Settings saved successfully.");
+      try {
+        await api.post<{ reloaded: boolean; provider: string }>("/media/reload");
+      } catch (reloadError) {
+        setMessage("Settings saved, but the media provider could not be reloaded.");
+        setError(reloadError);
+        return;
+      }
+      setMessage("Settings saved and the media provider reloaded.");
     } catch (err) {
       setError(err);
     } finally {
@@ -471,6 +530,13 @@ export default function SettingsPage() {
                 <Label htmlFor="s3-endpoint">Custom Endpoint (optional)</Label>
                 <Input id="s3-endpoint" placeholder="For MinIO or S3-compatible services" value={settings.storageS3?.endpoint || ""} onChange={(e) => updateNested("storageS3", "endpoint", e.target.value)} />
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="s3-publicUrl">Public URL / CDN base (optional)</Label>
+                <Input id="s3-publicUrl" type="url" placeholder="https://cdn.example.com" value={settings.storageS3?.publicUrl || ""} onChange={(e) => updateNested("storageS3", "publicUrl", e.target.value)} />
+                <p className="text-sm text-muted-foreground">
+                  Leave blank to use the standard S3 URL. For private buckets, configure a public CDN URL.
+                </p>
+              </div>
             </div>
           )}
 
@@ -499,8 +565,11 @@ export default function SettingsPage() {
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="r2-publicUrl">Public URL (optional)</Label>
-                <Input id="r2-publicUrl" placeholder="https://pub-xxx.r2.dev" value={settings.storageR2?.publicUrl || ""} onChange={(e) => updateNested("storageR2", "publicUrl", e.target.value)} />
+                <Label htmlFor="r2-publicUrl">Public URL (required)</Label>
+                <Input id="r2-publicUrl" type="url" placeholder="https://media.example.com" value={settings.storageR2?.publicUrl || ""} onChange={(e) => updateNested("storageR2", "publicUrl", e.target.value)} />
+                <p className="text-sm text-muted-foreground">
+                  Use the bucket&apos;s connected custom domain or enabled r2.dev URL. This is required to display uploaded photos.
+                </p>
               </div>
             </div>
           )}

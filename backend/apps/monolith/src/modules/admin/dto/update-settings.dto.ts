@@ -78,6 +78,7 @@ export class UpdateSettingsDto {
     secretAccessKey?: string;
     bucket?: string;
     endpoint?: string;
+    publicUrl?: string;
   };
 
   @IsOptional()

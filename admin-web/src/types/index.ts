@@ -110,6 +110,7 @@ export interface SystemSettings {
     secretAccessKey?: string;
     bucket?: string;
     endpoint?: string;
+    publicUrl?: string;
   };
   storageR2?: {
     accountId?: string;

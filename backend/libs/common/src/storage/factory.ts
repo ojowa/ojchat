@@ -12,6 +12,7 @@ export interface StorageConfig {
     secretAccessKey: string;
     bucket: string;
     endpoint?: string;
+    publicUrl?: string;
   };
   r2?: {
     accountId: string;
