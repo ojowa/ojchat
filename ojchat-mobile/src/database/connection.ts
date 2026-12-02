@@ -92,6 +92,7 @@ class OpSQLiteAdapter implements SQLiteDatabase {
 let db: SQLiteDatabase | null = null;
 
 const DB_NAME = 'ojchat.db';
+const SQLITE_HEADER = 'SQLite format 3\u0000';
 /**
  * SQLCipher refuses to encrypt a plaintext file with `PRAGMA rekey` ("Use
  * sqlcipher_export() and ATTACH to convert encrypted/plaintext databases"), so
@@ -167,6 +168,15 @@ async function openDatabaseHandle(): Promise<DB> {
  * lost" (audit H7).
  */
 async function migratePlaintextDatabase(key: string): Promise<void> {
+  const candidateDbPath = fallbackDbPath();
+  if (!candidateDbPath) {
+    throw new Error('Could not resolve the database path for SQLCipher migration');
+  }
+  if (!(await RNFS.exists(candidateDbPath))) return;
+
+  const header = await RNFS.read(candidateDbPath, SQLITE_HEADER.length, 0, 'ascii');
+  if (header !== SQLITE_HEADER) return;
+
   const probe = open({ name: DB_NAME });
   let probeOpen = true;
   const closeProbe = () => {
