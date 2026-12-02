@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, Image, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
@@ -14,6 +14,7 @@ import type { RootStackScreenProps } from '../../navigation/types';
 import { formatRelativeTime } from '../../utils/dateUtils';
 
 import { logger } from '../../utils/logger';
+import { MediaImage } from '../../components/common/MediaImage';
 interface LikedUser {
   user: {
     id: string;
@@ -86,7 +87,7 @@ export const MyLikesScreen: React.FC<RootStackScreenProps<'MyLikes'>> = ({ navig
               onPress={() => navigation.navigate('UserProfile', { userId: item.user?.id })}
             >
               {primaryPhoto ? (
-                <Image source={{ uri: primaryPhoto.url }} style={styles.avatar} />
+                <MediaImage uri={primaryPhoto.url} style={styles.avatar} />
               ) : (
                 <View style={[styles.avatar, styles.avatarPlaceholder]}>
                   <Text style={styles.avatarText}>{item.user?.fullName?.charAt(0) || '?'}</Text>

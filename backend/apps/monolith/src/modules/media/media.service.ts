@@ -10,7 +10,12 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Media, SystemSetting } from '@app/common/entities';
-import { StorageProvider, createStorageProvider, StorageConfig } from '@app/common/storage';
+import {
+  StorageProvider,
+  createStorageProvider,
+  StorageConfig,
+  getDefaultLocalStorageBaseUrl,
+} from '@app/common/storage';
 import { v4 as uuid } from 'uuid';
 import { PresignedUrlDto } from './dto';
 
@@ -48,6 +53,11 @@ export class MediaService implements OnModuleInit {
     const record = await this.settingsRepo.findOne({ where: { key: this.SETTINGS_KEY } });
     const settings = record?.value || {};
     const provider = settings.storageProvider || 'local';
+    const configuredLocalBaseUrl = settings.storageLocal?.baseUrl?.replace(/\/+$/, '');
+    const useDefaultLocalBaseUrl =
+      !configuredLocalBaseUrl ||
+      configuredLocalBaseUrl === 'http://localhost:3006/media/files' ||
+      configuredLocalBaseUrl === 'http://localhost:3000/media/files';
     const requiredFields =
       provider === 's3'
         ? [
@@ -79,7 +89,7 @@ export class MediaService implements OnModuleInit {
       provider,
       local: {
         uploadDir: settings.storageLocal?.uploadDir,
-        baseUrl: settings.storageLocal?.baseUrl || 'http://localhost:3006/media/files',
+        baseUrl: useDefaultLocalBaseUrl ? getDefaultLocalStorageBaseUrl() : configuredLocalBaseUrl,
       },
       s3: settings.storageS3,
       r2: settings.storageR2,

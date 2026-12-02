@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  Image,
   Alert,
   Animated,
   ScrollView,
@@ -23,6 +22,7 @@ import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 import { shadows } from '../../theme/shadows';
+import { MediaImage } from '../../components/common/MediaImage';
 
 interface VerificationStatus {
   status: 'none' | 'pending' | 'approved' | 'rejected';
@@ -298,7 +298,7 @@ export const VerificationScreen: React.FC<{ navigation: any }> = ({ navigation }
             activeOpacity={0.8}
           >
             {selfie ? (
-              <Image source={{ uri: selfie }} style={styles.selfiePreview} />
+              <MediaImage uri={selfie} style={styles.selfiePreview} />
             ) : (
               <View style={styles.selfiePlaceholder}>
                 <View style={styles.cameraIconContainer}>

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
-import { View, Text, Image, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, Alert } from 'react-native';
+import { MediaImage } from '../common/MediaImage';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
@@ -7,6 +8,7 @@ import { borderRadius } from '../../theme/borderRadius';
 import { Message } from '../../types/chat';
 import { VoiceMessage } from './VoiceMessage';
 import { formatMessageDateTime, formatMessageTime } from '../../utils/dateUtils';
+import { isSupportedMediaUri } from '../../utils/mediaSource';
 
 interface ChatBubbleProps {
   message: Message;
@@ -54,20 +56,20 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
   };
 
   const renderContent = () => {
-    if (message.type === 'image' && message.content.startsWith('http')) {
-      return <Image source={{ uri: message.content }} style={styles.image} resizeMode="cover" />;
+    const mediaUrl = message.mediaUrl || message.content;
+    if (message.type === 'image' && isSupportedMediaUri(mediaUrl)) {
+      return <MediaImage uri={mediaUrl} style={styles.image} resizeMode="cover" />;
     }
-    if (message.type === 'gif' && message.content.startsWith('http')) {
-      return <Image source={{ uri: message.content }} style={styles.image} resizeMode="cover" />;
+    if (message.type === 'gif' && isSupportedMediaUri(mediaUrl)) {
+      return <MediaImage uri={mediaUrl} style={styles.image} resizeMode="cover" />;
     }
     if (message.type === 'voice' || message.type === 'audio') {
-      const audioUrl = message.mediaUrl || message.content;
-      return <VoiceMessage url={audioUrl} duration={message.duration} isOwn={isOwn} />;
+      return <VoiceMessage url={mediaUrl} duration={message.duration} isOwn={isOwn} />;
     }
-    if (message.type === 'video' && message.content.startsWith('http')) {
+    if (message.type === 'video' && isSupportedMediaUri(mediaUrl)) {
       return (
         <View style={styles.videoContainer}>
-          <Image source={{ uri: message.content }} style={styles.image} resizeMode="cover" />
+          <MediaImage uri={mediaUrl} style={styles.image} resizeMode="cover" />
           <Text style={styles.playIcon}>▶️</Text>
         </View>
       );

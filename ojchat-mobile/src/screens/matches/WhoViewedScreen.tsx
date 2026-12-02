@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Image, TouchableOpacity, AppState } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, AppState } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
@@ -18,6 +18,7 @@ import SocketManager from '../../socket/SocketManager';
 
 import { logger } from '../../utils/logger';
 import { ProfileViewer, ProfileViewersResponse } from '../../types/profile-view';
+import { MediaImage } from '../../components/common/MediaImage';
 
 export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ navigation }) => {
   const appState = useRef(AppState.currentState);
@@ -112,7 +113,7 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
             {viewers.slice(0, 3).map((v, i) => (
               <View key={v.id} style={[styles.blurredCard, { marginTop: i * 12 }]}>
                 {v.avatar ? (
-                  <Image source={{ uri: v.avatar }} style={styles.blurredAvatar} blurRadius={15} />
+                  <MediaImage uri={v.avatar} style={styles.blurredAvatar} blurRadius={15} />
                 ) : (
                   <View style={[styles.blurredAvatar, styles.avatarPlaceholder]}>
                     <Text style={styles.avatarText}>?</Text>
@@ -217,7 +218,7 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
             onPress={() => navigation.navigate('UserProfile', { userId: item.userId })}
           >
             {item.avatar ? (
-              <Image source={{ uri: item.avatar }} style={styles.avatar} />
+              <MediaImage uri={item.avatar} style={styles.avatar} />
             ) : (
               <View style={[styles.avatar, styles.avatarPlaceholder]}>
                 <Text style={styles.avatarText}>{item.fullName?.charAt(0) || '?'}</Text>

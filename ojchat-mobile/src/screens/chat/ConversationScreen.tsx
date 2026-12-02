@@ -7,9 +7,9 @@ import {
   Text,
   TouchableOpacity,
   useWindowDimensions,
-  Image,
   Alert,
 } from 'react-native';
+import axios from 'axios';
 import { FlashList } from '@shopify/flash-list';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -45,6 +45,7 @@ import { matchApi } from '../../services/api/matchApi';
 import SocketManager from '../../socket/SocketManager';
 import { logger } from '../../utils/logger';
 import { formatMessageDateTime } from '../../utils/dateUtils';
+import { MediaImage } from '../../components/common/MediaImage';
 
 type FeedItem =
   | Message
@@ -344,7 +345,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
           }
           style={styles.headerTitleContainer}
         >
-          {otherAvatar ? <Image source={{ uri: otherAvatar }} style={styles.headerAvatar} /> : null}
+          {otherAvatar ? <MediaImage uri={otherAvatar} style={styles.headerAvatar} /> : null}
           <Text style={styles.headerTitleText} numberOfLines={1}>
             {otherName}
           </Text>
@@ -395,28 +396,40 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
   const handleSendVoice = useCallback(
     async (uri: string, duration?: number) => {
       if (!conversationId) return;
+      let stage: 'upload' | 'send' = 'upload';
       try {
         const formData = new FormData();
-        formData.append('file', { uri, type: 'audio/m4a', name: 'voice.m4a' } as any);
+        formData.append('photo', { uri, type: 'audio/m4a', name: 'voice.m4a' } as any);
         const uploadRes = await apiClient.post(ENDPOINTS.MEDIA.UPLOAD, formData, {
           headers: { 'Content-Type': 'multipart/form-data' },
         });
         const audioUrl = uploadRes?.data?.url || uploadRes?.data?.data?.url;
-        if (audioUrl) {
-          await sendMessage.mutateAsync({
-            conversationId,
-            content: audioUrl,
-            type: 'voice',
-            duration,
-            localId: randomUUID(),
-            otherUserId,
-          });
-        }
+        if (!audioUrl) throw new Error('Voice upload response did not include a public URL');
+        stage = 'send';
+        await sendMessage.mutateAsync({
+          conversationId,
+          content: audioUrl,
+          type: 'voice',
+          duration,
+          localId: randomUUID(),
+          otherUserId,
+        });
       } catch (err) {
         // The mutation's onError already persisted the failed row; the extra
         // refresh covers the case where mutateAsync rejected before it ran.
         refreshLocalUnsent();
+        const response = axios.isAxiosError<{
+          message?: string | string[];
+          error?: { message?: string | string[]; requestId?: string };
+        }>(err)
+          ? err.response
+          : undefined;
+        const serverMessage = response?.data?.error?.message ?? response?.data?.message;
         logger.error('Failed to send voice message', {
+          stage,
+          status: response?.status,
+          requestId: response?.data?.error?.requestId,
+          serverMessage: Array.isArray(serverMessage) ? serverMessage.join('; ') : serverMessage,
           message: err instanceof Error ? err.message : String(err),
         });
       }

@@ -19,6 +19,7 @@ import { apiClient } from '../../services/api/apiClient';
 import { ENDPOINTS } from '../../constants/endpoints';
 import { logger } from '../../utils/logger';
 import { Avatar } from '../../components/common/Avatar';
+import { getMediaSource } from '../../utils/mediaSource';
 
 interface IncomingCallScreenProps {
   navigation?: any;
@@ -43,6 +44,7 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
     callType = 'audio',
     conversationId,
   } = route?.params || {};
+  const token = useAppStore((state) => state.token);
   const { width: screenWidth } = useWindowDimensions();
   const avatarSize = Math.min(120, screenWidth * 0.3);
   const buttonSize = Math.min(70, screenWidth * 0.18);
@@ -87,7 +89,7 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
   return (
     <SafeAreaView style={styles.container}>
       <ImageBackground
-        source={callerAvatar ? { uri: callerAvatar } : undefined}
+        source={callerAvatar ? getMediaSource(callerAvatar, token) : undefined}
         style={styles.background}
         blurRadius={30}
       >
@@ -102,7 +104,7 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
             >
               {callerAvatar ? (
                 <ImageBackground
-                  source={{ uri: callerAvatar }}
+                  source={getMediaSource(callerAvatar, token)}
                   style={[styles.avatarImage, { width: avatarSize, height: avatarSize }]}
                   imageStyle={[styles.avatarImageInner, { borderRadius: avatarSize / 2 }]}
                 />

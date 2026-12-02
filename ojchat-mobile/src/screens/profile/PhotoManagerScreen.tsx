@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert, Image } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import LinearGradient from 'react-native-linear-gradient';
@@ -12,6 +12,7 @@ import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 import { shadows } from '../../theme/shadows';
+import { MediaImage } from '../../components/common/MediaImage';
 
 interface PhotoManagerScreenProps {
   navigation: any;
@@ -170,7 +171,7 @@ const PhotoManagerScreen: React.FC<PhotoManagerScreenProps> = ({ navigation }) =
             <View key={index} style={styles.photoSlot}>
               {photo ? (
                 <View style={styles.photoContainer}>
-                  <Image source={{ uri: photo }} style={styles.photoImage} />
+                  <MediaImage uri={photo} style={styles.photoImage} />
                   {/* Delete Button */}
                   <TouchableOpacity
                     style={styles.deleteButton}

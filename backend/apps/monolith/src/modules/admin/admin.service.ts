@@ -32,6 +32,7 @@ import {
 import * as bcrypt from 'bcryptjs';
 import * as jwt from 'jsonwebtoken';
 import { v4 as uuid } from 'uuid';
+import { getDefaultLocalStorageBaseUrl } from '@app/common/storage';
 import { UpdateMomentDto } from './dto/update-moment.dto';
 
 const JWT_SECRET = process.env.ADMIN_JWT_SECRET!;
@@ -208,7 +209,7 @@ export class AdminService {
     paystack: { secretKey: '', publicKey: '', webhookSecret: '' },
     flutterwave: { secretKey: '', publicKey: '', webhookSecret: '' },
     storageProvider: 'local',
-    storageLocal: { uploadDir: '', baseUrl: 'http://localhost:3006/media/files' },
+    storageLocal: { uploadDir: '', baseUrl: getDefaultLocalStorageBaseUrl() },
     storageS3: {
       region: '',
       accessKeyId: '',

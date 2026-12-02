@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { View, Text, Image, StyleSheet, useWindowDimensions, TouchableOpacity } from 'react-native';
+import { View, Text, StyleSheet, useWindowDimensions, TouchableOpacity } from 'react-native';
 import type { ViewStyle } from 'react-native';
 import Animated, {
   useAnimatedStyle,
@@ -17,6 +17,7 @@ import { Profile } from '../../types/match';
 import { impactMedium } from '../../utils/haptics';
 import { InterestTag } from './InterestTag';
 import { CompatibilityScore } from './CompatibilityScore';
+import { MediaImage } from '../common/MediaImage';
 
 interface SwipeableCardProps {
   profile: Profile;
@@ -115,7 +116,7 @@ export const SwipeableCard: React.FC<SwipeableCardProps> = ({
     <View style={[styles.wrapper, style]}>
       <GestureDetector gesture={panGesture}>
         <Animated.View style={[styles.card, animatedStyle]}>
-          {primaryPhoto && <Image source={{ uri: primaryPhoto.url }} style={styles.image} />}
+          {primaryPhoto && <MediaImage uri={primaryPhoto.url} style={styles.image} />}
           {!primaryPhoto && (
             <View style={styles.imagePlaceholder}>
               <Ionicons name="person" size={80} color={colors.gray400} />

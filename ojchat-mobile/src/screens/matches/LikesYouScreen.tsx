@@ -5,7 +5,6 @@ import {
   StyleSheet,
   RefreshControl,
   TouchableOpacity,
-  Image,
   AppState,
   Alert,
 } from 'react-native';
@@ -26,6 +25,7 @@ import type { RootStackScreenProps } from '../../navigation/types';
 import { formatRelativeTime } from '../../utils/dateUtils';
 
 import { logger } from '../../utils/logger';
+import { MediaImage } from '../../components/common/MediaImage';
 interface LikeYouItem {
   id: string;
   userId: string;
@@ -224,7 +224,7 @@ const LikesYouScreen: React.FC<RootStackScreenProps<'LikesYou'>> = ({ navigation
             activeOpacity={0.9}
           >
             {photoUrl ? (
-              <Image source={{ uri: photoUrl }} style={styles.cardImage} />
+              <MediaImage uri={photoUrl} style={styles.cardImage} />
             ) : (
               <View style={styles.cardImagePlaceholder}>
                 <Ionicons name="person" size={48} color={colors.gray400} />

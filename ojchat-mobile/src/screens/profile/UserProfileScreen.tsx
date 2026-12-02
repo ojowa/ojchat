@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Image,
   TouchableOpacity,
   useWindowDimensions,
   NativeSyntheticEvent,
@@ -32,6 +31,7 @@ import { logger } from '../../utils/logger';
 import type { RootStackScreenProps } from '../../navigation/types';
 import { ErrorState } from '../../components/common/ErrorState';
 import { useEnsureConversation } from '../../hooks/useEnsureConversation';
+import { MediaImage } from '../../components/common/MediaImage';
 
 function calculateAge(dob: string): number {
   const birth = new Date(dob);
@@ -244,7 +244,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
               onScroll={onScroll}
               renderItem={({ item }: { item: any }) => (
                 <View style={[styles.photoSlide, { width: screenWidth, height: PHOTO_HEIGHT }]}>
-                  <Image source={{ uri: item.url }} style={styles.carouselPhoto} />
+                  <MediaImage uri={item.url} style={styles.carouselPhoto} />
                 </View>
               )}
             />

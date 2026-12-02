@@ -5,7 +5,6 @@ import {
   StyleSheet,
   RefreshControl,
   TouchableOpacity,
-  Image,
   Alert,
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
@@ -25,6 +24,7 @@ import { matchApi } from '../../services/api/matchApi';
 
 import { logger } from '../../utils/logger';
 import { purgeThread } from '../../utils/purgeThread';
+import { MediaImage } from '../../components/common/MediaImage';
 export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigation }) => {
   const { data, isLoading, isError, refetch } = useMatches();
   const [refreshing, setRefreshing] = useState(false);
@@ -138,7 +138,7 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
                       activeOpacity={0.7}
                     >
                       {item.otherUser?.avatarUrl ? (
-                        <Image source={{ uri: item.otherUser.avatarUrl }} style={styles.avatar} />
+                        <MediaImage uri={item.otherUser.avatarUrl} style={styles.avatar} />
                       ) : (
                         <Avatar
                           uri={item.otherUser?.avatarUrl}

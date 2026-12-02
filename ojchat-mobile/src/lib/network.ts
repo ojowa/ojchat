@@ -74,3 +74,7 @@ export function resetUrlCache() {
   cachedApiUrl = null;
   cachedWsUrl = null;
 }
+
+export function getCachedApiUrl(): string | null {
+  return cachedApiUrl;
+}

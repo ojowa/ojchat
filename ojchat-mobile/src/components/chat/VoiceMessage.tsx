@@ -1,10 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, Animated, Easing } from 'react-native';
+import { Alert, View, Text, TouchableOpacity, StyleSheet, Animated, Easing } from 'react-native';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import AudioRecorderPlayer, { PlayBackType } from 'react-native-audio-recorder-player';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import { useAppStore } from '../../store';
+import { getMediaSource } from '../../utils/mediaSource';
+import { logger } from '../../utils/logger';
 
 interface VoiceMessageProps {
   url: string;
@@ -17,9 +20,11 @@ const WAVEFORM_BARS = 28;
 export const VoiceMessage: React.FC<VoiceMessageProps> = ({ url, duration, isOwn }) => {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isPaused, setIsPaused] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [position, setPosition] = useState(0);
   const [totalDuration, setTotalDuration] = useState((duration || 0) * 1000);
   const player = useRef(new AudioRecorderPlayer()).current;
+  const token = useAppStore((state) => state.token);
   const pulseAnim = useRef(new Animated.Value(1)).current;
   const waveformAnims = useRef(
     Array.from({ length: WAVEFORM_BARS }, () => new Animated.Value(0.3)),
@@ -69,6 +74,7 @@ export const VoiceMessage: React.FC<VoiceMessageProps> = ({ url, duration, isOwn
   };
 
   const loadAndPlay = async () => {
+    if (isLoading) return;
     try {
       if (isPlaying) {
         if (isPaused) {
@@ -81,16 +87,23 @@ export const VoiceMessage: React.FC<VoiceMessageProps> = ({ url, duration, isOwn
         return;
       }
 
+      setIsLoading(true);
       await player.stopPlayer().catch(() => {});
       player.addPlayBackListener(onPlaybackStatusUpdate);
-      await player.startPlayer(url);
+      const source = getMediaSource(url, token);
+      await player.startPlayer(source.uri, source.headers);
       setIsPlaying(true);
       setIsPaused(false);
     } catch (err) {
-      console.error('Failed to play voice message', err);
+      logger.error('Failed to play voice message', {
+        message: err instanceof Error ? err.message : String(err),
+      });
+      Alert.alert('Unable to play audio', 'Check your connection and try again.');
       player.removePlayBackListener();
       setIsPlaying(false);
       setIsPaused(false);
+    } finally {
+      setIsLoading(false);
     }
   };
 
@@ -105,7 +118,14 @@ export const VoiceMessage: React.FC<VoiceMessageProps> = ({ url, duration, isOwn
 
   return (
     <View style={[styles.container, isOwn ? styles.ownContainer : styles.otherContainer]}>
-      <TouchableOpacity style={styles.playButton} onPress={loadAndPlay} activeOpacity={0.7}>
+      <TouchableOpacity
+        style={styles.playButton}
+        onPress={loadAndPlay}
+        activeOpacity={0.7}
+        disabled={isLoading}
+        accessibilityRole="button"
+        accessibilityLabel={isLoading ? 'Loading audio' : isPlaying ? 'Pause audio' : 'Play audio'}
+      >
         <Animated.View style={[styles.playIconContainer, { transform: [{ scale: pulseAnim }] }]}>
           <Ionicons
             name={isPlaying && !isPaused ? 'pause' : 'play'}

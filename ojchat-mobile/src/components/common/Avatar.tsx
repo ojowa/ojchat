@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { Image, View, Text, StyleSheet, ViewStyle } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, StyleSheet, ViewStyle } from 'react-native';
+import { MediaImage } from './MediaImage';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 
@@ -13,6 +14,7 @@ interface AvatarProps {
 
 export const Avatar: React.FC<AvatarProps> = ({ uri, size = 48, name, online, style }) => {
   const [imgError, setImgError] = useState(false);
+  useEffect(() => setImgError(false), [uri]);
   const initials = name
     ? name
         .split(' ')
@@ -30,8 +32,8 @@ export const Avatar: React.FC<AvatarProps> = ({ uri, size = 48, name, online, st
       accessibilityLabel={name ? `${name} avatar` : 'User avatar'}
     >
       {uri && !imgError ? (
-        <Image
-          source={{ uri }}
+        <MediaImage
+          uri={uri}
           style={[styles.image, { width: size, height: size, borderRadius: size / 2 }]}
           onError={() => setImgError(true)}
         />

@@ -3,13 +3,25 @@ import * as path from 'path';
 import { v4 as uuid } from 'uuid';
 import { StorageProvider, StorageUploadResult } from './storage-provider.interface';
 
+export function getDefaultLocalStorageBaseUrl(): string {
+  const vercelUrl = process.env.VERCEL_URL;
+  const configuredUrl =
+    process.env.PUBLIC_API_URL ||
+    process.env.RENDER_EXTERNAL_URL ||
+    (vercelUrl ? `https://${vercelUrl}` : `http://localhost:${process.env.PORT || 3000}`);
+  const apiUrl = new URL(configuredUrl);
+  const basePath = apiUrl.pathname.replace(/\/+$/, '');
+  const versionedPath = basePath.endsWith('/v1') ? basePath : `${basePath}/v1`;
+  return `${apiUrl.origin}${versionedPath}/media/files`;
+}
+
 export class LocalStorageProvider implements StorageProvider {
   private uploadDir: string;
   private baseUrl: string;
 
   constructor(config: { uploadDir?: string; baseUrl?: string }) {
     this.uploadDir = config.uploadDir || path.join(process.cwd(), 'uploads');
-    this.baseUrl = config.baseUrl || 'http://localhost:3006/media/files';
+    this.baseUrl = config.baseUrl || getDefaultLocalStorageBaseUrl();
     try {
       if (!fs.existsSync(this.uploadDir)) {
         fs.mkdirSync(this.uploadDir, { recursive: true });

@@ -4,7 +4,6 @@ import {
   Text,
   StyleSheet,
   ScrollView,
-  Image,
   TouchableOpacity,
   RefreshControl,
   Alert,
@@ -32,6 +31,7 @@ import { Moment, MomentFeedResponse, MomentWithUser, MyMoment } from '../../type
 import { formatRelativeTime } from '../../utils/dateUtils';
 
 import { logger } from '../../utils/logger';
+import { MediaImage } from '../../components/common/MediaImage';
 const STORY_DURATION_MS = 24 * 60 * 60 * 1000;
 const MOMENTS_PAGE_SIZE = 20;
 
@@ -104,7 +104,7 @@ const StoryCircle: React.FC<{
       ]}
     >
       {user.avatar ? (
-        <Image source={{ uri: user.avatar }} style={styles.storyAvatar} />
+        <MediaImage uri={user.avatar} style={styles.storyAvatar} />
       ) : (
         <Avatar uri={user.avatar} size={60} name={user.name} />
       )}
@@ -151,8 +151,8 @@ const MomentCard: React.FC<{
       accessibilityLabel={`View ${displayName}'s moment`}
     >
       {moment.mediaUrl && (
-        <Image
-          source={{ uri: moment.mediaUrl }}
+        <MediaImage
+          uri={moment.mediaUrl}
           style={[styles.momentImage, expired && styles.momentImageExpired]}
           resizeMode="cover"
         />
@@ -161,7 +161,7 @@ const MomentCard: React.FC<{
         <View style={styles.momentHeader}>
           <View style={styles.momentUserInfo}>
             {displayAvatar ? (
-              <Image source={{ uri: displayAvatar }} style={styles.momentAvatarSmall} />
+              <MediaImage uri={displayAvatar} style={styles.momentAvatarSmall} />
             ) : (
               <Avatar uri={displayAvatar} size={28} name={displayName} />
             )}
@@ -300,7 +300,7 @@ const CreateMomentModal: React.FC<{
         <View style={styles.modalBody}>
           {mediaUri ? (
             <View style={styles.previewContainer}>
-              <Image source={{ uri: mediaUri }} style={styles.previewImage} resizeMode="cover" />
+              <MediaImage uri={mediaUri} style={styles.previewImage} resizeMode="cover" />
               <TouchableOpacity style={styles.removeMedia} onPress={() => setMediaUri(null)}>
                 <Text style={styles.removeMediaText}>✕</Text>
               </TouchableOpacity>

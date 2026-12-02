@@ -6,7 +6,6 @@ import {
   ScrollView,
   Alert,
   TouchableOpacity,
-  Image,
   Dimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -22,6 +21,7 @@ import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 import { shadows } from '../../theme/shadows';
+import { MediaImage } from '../../components/common/MediaImage';
 
 const PHOTO_SIZE = 80;
 
@@ -98,7 +98,7 @@ export const EditProfileScreen: React.FC = ({ navigation, route }: any) => {
           >
             {photos.slice(0, 6).map((photo, index) => (
               <View key={photo.id || index} style={styles.photoThumbContainer}>
-                <Image source={{ uri: photo.url }} style={styles.photoThumb} />
+                <MediaImage uri={photo.url} style={styles.photoThumb} />
                 {index === 0 && (
                   <View style={styles.primaryDot}>
                     <Ionicons name="star" size={10} color={colors.white} />

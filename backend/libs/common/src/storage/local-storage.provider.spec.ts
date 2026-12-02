@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { LocalStorageProvider } from './local-storage.provider';
+import { getDefaultLocalStorageBaseUrl, LocalStorageProvider } from './local-storage.provider';
 
 function makeUpload(name: string, content: string): Express.Multer.File {
   const buffer = Buffer.from(content);
@@ -50,5 +50,39 @@ describe('LocalStorageProvider', () => {
     await expect(provider.getSignedUrl('user-1/file.png')).rejects.toThrow(
       'Presigned uploads require S3-compatible storage',
     );
+  });
+});
+
+describe('getDefaultLocalStorageBaseUrl', () => {
+  const originalEnv = {
+    publicApiUrl: process.env.PUBLIC_API_URL,
+    renderExternalUrl: process.env.RENDER_EXTERNAL_URL,
+    vercelUrl: process.env.VERCEL_URL,
+    port: process.env.PORT,
+  };
+
+  afterEach(() => {
+    if (originalEnv.publicApiUrl === undefined) delete process.env.PUBLIC_API_URL;
+    else process.env.PUBLIC_API_URL = originalEnv.publicApiUrl;
+    if (originalEnv.renderExternalUrl === undefined) delete process.env.RENDER_EXTERNAL_URL;
+    else process.env.RENDER_EXTERNAL_URL = originalEnv.renderExternalUrl;
+    if (originalEnv.vercelUrl === undefined) delete process.env.VERCEL_URL;
+    else process.env.VERCEL_URL = originalEnv.vercelUrl;
+    if (originalEnv.port === undefined) delete process.env.PORT;
+    else process.env.PORT = originalEnv.port;
+  });
+
+  it('uses the deployment public URL and includes the versioned static-media route', () => {
+    process.env.PUBLIC_API_URL = '';
+    process.env.RENDER_EXTERNAL_URL = 'https://ojchat.example.com';
+    delete process.env.VERCEL_URL;
+
+    expect(getDefaultLocalStorageBaseUrl()).toBe('https://ojchat.example.com/v1/media/files');
+  });
+
+  it('adds the media route to an API URL that already contains the version prefix', () => {
+    process.env.PUBLIC_API_URL = 'https://api.example.com/v1';
+
+    expect(getDefaultLocalStorageBaseUrl()).toBe('https://api.example.com/v1/media/files');
   });
 });
