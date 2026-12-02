@@ -1,5 +1,6 @@
 import React, { useEffect, useCallback, useState } from 'react';
 import { View, Text, StyleSheet, Alert } from 'react-native';
+import axios from 'axios';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useWebRTC } from '../../hooks/useWebRTC';
 import { CallControls } from '../../components/call/CallControls';
@@ -70,7 +71,17 @@ export const ActiveVoiceCallScreen: React.FC<ActiveVoiceCallScreenProps> = ({
       apiClient
         .post(ENDPOINTS.CHAT.SEND(conversationId), { content, type: 'call' })
         .catch((err) => {
+          const response = axios.isAxiosError<{
+            message?: string | string[];
+            error?: { message?: string | string[]; requestId?: string };
+          }>(err)
+            ? err.response
+            : undefined;
+          const serverMessage = response?.data?.error?.message ?? response?.data?.message;
           logger.warn('Failed to log voice call', {
+            status: response?.status,
+            requestId: response?.data?.error?.requestId,
+            serverMessage: Array.isArray(serverMessage) ? serverMessage.join('; ') : serverMessage,
             message: err instanceof Error ? err.message : String(err),
           });
         });

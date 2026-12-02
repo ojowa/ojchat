@@ -1,5 +1,6 @@
 import React, { useEffect, useCallback, useState } from 'react';
 import { View, Text, StyleSheet, Alert, useWindowDimensions } from 'react-native';
+import axios from 'axios';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { RTCView } from '../../webrtc/bindings';
 import { useWebRTC } from '../../hooks/useWebRTC';
@@ -77,7 +78,17 @@ export const ActiveVideoCallScreen: React.FC<ActiveVideoCallScreenProps> = ({
       apiClient
         .post(ENDPOINTS.CHAT.SEND(conversationId), { content, type: 'call' })
         .catch((err) => {
+          const response = axios.isAxiosError<{
+            message?: string | string[];
+            error?: { message?: string | string[]; requestId?: string };
+          }>(err)
+            ? err.response
+            : undefined;
+          const serverMessage = response?.data?.error?.message ?? response?.data?.message;
           logger.warn('Failed to log video call', {
+            status: response?.status,
+            requestId: response?.data?.error?.requestId,
+            serverMessage: Array.isArray(serverMessage) ? serverMessage.join('; ') : serverMessage,
             message: err instanceof Error ? err.message : String(err),
           });
         });

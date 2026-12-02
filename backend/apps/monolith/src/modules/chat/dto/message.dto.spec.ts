@@ -2,10 +2,10 @@ import { validate } from 'class-validator';
 import { MessageDto } from './message.dto';
 
 describe('MessageDto', () => {
-  it('accepts call-log messages', async () => {
+  it.each(['call', 'video_call', 'voice_call'])('accepts %s call-log messages', async (type) => {
     const dto = Object.assign(new MessageDto(), {
-      content: 'Video call - 0:14',
-      type: 'call',
+      content: 'Call - 0:14',
+      type,
     });
 
     await expect(validate(dto)).resolves.toHaveLength(0);
@@ -14,7 +14,7 @@ describe('MessageDto', () => {
   it('continues rejecting unsupported message types', async () => {
     const dto = Object.assign(new MessageDto(), {
       content: 'Call',
-      type: 'video_call',
+      type: 'invalid_call_type',
     });
 
     const errors = await validate(dto);
