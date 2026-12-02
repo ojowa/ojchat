@@ -1995,6 +1995,14 @@ export class MatchingService {
       take: limit,
     });
 
+    // Mark all views as read when the owner fetches their viewer list
+    if (views.length > 0) {
+      await this.profileViewRepo.update(
+        { profileId: userId, isRead: false },
+        { isRead: true }
+      );
+    }
+
     let viewerIds = views.map((v) => v.viewerId);
 
     if (filter === 'discovery' || filter === 'matched') {

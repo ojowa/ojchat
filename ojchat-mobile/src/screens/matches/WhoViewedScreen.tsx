@@ -23,6 +23,7 @@ interface ProfileViewer {
   fullName: string;
   avatar?: string;
   viewedAt: string;
+  isRead: boolean;
 }
 
 interface ProfileViewersResponse {
@@ -54,6 +55,7 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
     fullName: v.user?.fullName || 'Anonymous',
     avatar: v.user?.photos?.[0]?.url,
     viewedAt: v.viewedAt,
+    isRead: v.isRead ?? true,
   }));
   logger.debug('[WhoViewedScreen] viewers:', viewers.length, 'items');
 
@@ -202,6 +204,7 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
             <View style={styles.viewerInfo}>
               <Text style={styles.viewerName}>{item.fullName || 'Unknown'}</Text>
               <Text style={styles.viewerTime}>Viewed your profile</Text>
+              {!item.isRead && <View style={styles.unreadDot} />}
             </View>
             <Ionicons name="chevron-forward" size={20} color={colors.gray400} />
           </TouchableOpacity>
@@ -247,6 +250,13 @@ const styles = StyleSheet.create({
   viewerInfo: { flex: 1, marginLeft: spacing.md },
   viewerName: { ...typography.body, fontWeight: '600' },
   viewerTime: { ...typography.caption, color: colors.textSecondary },
+  unreadDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: colors.primary,
+    marginLeft: spacing.xs,
+  },
   premiumContainer: {
     flex: 1,
     alignItems: 'center',
