@@ -1,5 +1,15 @@
 import { DataSource } from 'typeorm';
-import { allEntities, Like, Pass, DailyLike, Block, Match, Boost } from './index';
+import {
+  allEntities,
+  Like,
+  Pass,
+  DailyLike,
+  Block,
+  Match,
+  Boost,
+  Profile,
+  UserPreference,
+} from './index';
 
 /**
  * Regression guard for the entity metadata.
@@ -72,5 +82,16 @@ describe('entity metadata', () => {
       expect(found).toBeDefined();
       expect(found!.type).toBe('uuid');
     }
+  });
+
+  it.each([
+    [Profile, 'userId'],
+    [UserPreference, 'userId'],
+  ])('types feed relation ids on %s as uuid', (entity, column) => {
+    const metadata = ds.getMetadata(entity as any);
+    const found = metadata.columns.find((c) => c.propertyName === column);
+
+    expect(found).toBeDefined();
+    expect(found!.type).toBe('uuid');
   });
 });

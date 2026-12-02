@@ -9,7 +9,7 @@ import {
 @Entity('user_preferences')
 export class UserPreference {
   @PrimaryGeneratedColumn('uuid') id: string;
-  @Column({ unique: true }) userId: string;
+  @Column({ type: 'uuid', unique: true }) userId: string;
   @Column({ default: 18 }) ageMin: number;
   @Column({ default: 50 }) ageMax: number;
   @Column({ default: 50 }) maxDistanceKm: number;

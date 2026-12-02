@@ -13,7 +13,7 @@ import { Photo } from './photo.entity';
 @Index(['userId'], { unique: true })
 export class Profile {
   @PrimaryGeneratedColumn('uuid') id: string;
-  @Column({ unique: true }) userId: string;
+  @Column({ type: 'uuid', unique: true }) userId: string;
   @Column() firstName: string;
   @Column({ nullable: true }) lastName: string;
   @Column({ nullable: true }) bio: string;
