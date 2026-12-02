@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { Media, SystemSetting } from '@app/common/entities';
 import { StorageProvider, createStorageProvider, StorageConfig } from '@app/common/storage';
 import { v4 as uuid } from 'uuid';
+import { PresignedUrlDto } from './dto';
 
 @Injectable()
 export class MediaService implements OnModuleInit {
@@ -77,12 +78,23 @@ export class MediaService implements OnModuleInit {
     return this.mediaRepo.save(media);
   }
 
-  async getPresignedUrl(userId: string, data: any) {
+  async getPresignedUrl(userId: string, data: PresignedUrlDto) {
     const storage = await this.getStorage();
-    const ext = data.mimeType?.split('/')[1] || 'bin';
-    const key = `uploads/${userId}/${uuid()}.${ext}`;
-    const uploadUrl = await storage.getSignedUrl(key);
-    return { uploadUrl, key, expiresAt: new Date(Date.now() + 15 * 60 * 1000) };
+    const filename = data.filename.split(/[\\/]/).pop() || '';
+    const extension = filename.match(/\.([a-z0-9]{1,10})$/i)?.[1].toLowerCase();
+    const key = `uploads/${userId}/${uuid()}.${extension || 'bin'}`;
+    const expiresInSec = 15 * 60;
+    const uploadUrl = await storage.getSignedUrl(key, expiresInSec, data.contentType);
+    const publicUrl = storage.getPublicUrl(key);
+    return {
+      uploadUrl,
+      method: 'PUT',
+      headers: { 'Content-Type': data.contentType },
+      key,
+      publicUrl,
+      contentType: data.contentType,
+      expiresAt: new Date(Date.now() + expiresInSec * 1000),
+    };
   }
 
   async getMedia(id: string) {

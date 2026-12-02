@@ -1,6 +1,16 @@
 import { apiClient } from './apiClient';
 import { ENDPOINTS } from '../../constants/endpoints';
 
+export interface PresignedMediaUpload {
+  uploadUrl: string;
+  method: 'PUT';
+  headers: Record<string, string>;
+  key: string;
+  publicUrl: string;
+  contentType: string;
+  expiresAt: string;
+}
+
 export const mediaApi = {
   async upload(formData: FormData, onProgress?: (p: number) => void) {
     const response = await apiClient.post(ENDPOINTS.MEDIA.UPLOAD, formData, {
@@ -11,7 +21,7 @@ export const mediaApi = {
     return response.data;
   },
 
-  async getPresignedUrl(filename: string, contentType: string) {
+  async getPresignedUrl(filename: string, contentType: string): Promise<PresignedMediaUpload> {
     const response = await apiClient.post(ENDPOINTS.MEDIA.PRESIGNED_URL, { filename, contentType });
     return response.data;
   },

@@ -3176,30 +3176,35 @@ Authorization: Bearer <access_token>
 
 ```json
 {
-  "file_name": "photo.jpg",
-  "file_type": "image/jpeg",
-  "file_size": 2048576,
-  "purpose": "photo"
+  "filename": "photo.jpg",
+  "contentType": "image/jpeg"
 }
 ```
 
-**Response (201 Created):**
+**Response:**
 
 ```json
 {
   "success": true,
   "data": {
-    "upload_url": "https://ojchat-uploads.s3.amazonaws.com/usr_a1b2c3d4e5f6/photo_1.jpg?X-Amz-Algorithm=...",
-    "media_id": "med_def456",
-    "expires_in": 300,
+    "uploadUrl": "https://bucket.s3.us-east-1.amazonaws.com/uploads/user-id/photo.jpg?X-Amz-Algorithm=...",
+    "method": "PUT",
+    "key": "uploads/user-id/photo.jpg",
+    "publicUrl": "https://cdn.ojchat.app/uploads/user-id/photo.jpg",
+    "contentType": "image/jpeg",
+    "expiresAt": "<ISO timestamp>",
     "headers": {
-      "Content-Type": "image/jpeg",
-      "x-amz-meta-purpose": "photo"
-    },
-    "cdn_url": "https://cdn.ojchat.app/media/usr_a1b2c3d4e5f6/photo_1.jpg"
+      "Content-Type": "image/jpeg"
+    }
   }
 }
 ```
+
+Upload the raw file bytes with `PUT` to `uploadUrl`, using the returned headers
+exactly. The URL expires after 15 minutes. A successful upload stores the object;
+use `publicUrl` when attaching it to a profile. Presigned uploads require the
+AWS S3 or Cloudflare R2 provider; local storage supports the multipart endpoint
+only.
 
 **Curl Example:**
 
@@ -3208,11 +3213,17 @@ curl -X POST https://api.ojchat.app/v1/media/presigned-url \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
-    "file_name": "photo.jpg",
-    "file_type": "image/jpeg",
-    "file_size": 2048576,
-    "purpose": "photo"
+    "filename": "photo.jpg",
+    "contentType": "image/jpeg"
   }'
+```
+
+Then upload the file:
+
+```bash
+curl -X PUT "<uploadUrl from the response>" \
+  -H "Content-Type: image/jpeg" \
+  --data-binary @photo.jpg
 ```
 
 ---

@@ -1,3 +1,6 @@
+import { DeleteObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
+import * as path from 'path';
 import { v4 as uuid } from 'uuid';
 import { StorageProvider, StorageUploadResult } from './storage-provider.interface';
 
@@ -8,41 +11,76 @@ export interface S3Config {
   bucket: string;
   endpoint?: string;
   forcePathStyle?: boolean;
+  publicUrl?: string;
 }
 
 export class S3StorageProvider implements StorageProvider {
-  private config: S3Config;
+  protected readonly config: S3Config;
+  private readonly client: S3Client;
 
   constructor(config: S3Config) {
+    if (!config.region || !config.bucket || !config.accessKeyId || !config.secretAccessKey) {
+      throw new Error('S3 storage requires a region, bucket, access key, and secret key');
+    }
     this.config = config;
+    this.client = new S3Client({
+      region: config.region,
+      endpoint: config.endpoint,
+      forcePathStyle: config.forcePathStyle ?? Boolean(config.endpoint),
+      credentials: {
+        accessKeyId: config.accessKeyId,
+        secretAccessKey: config.secretAccessKey,
+      },
+    });
   }
 
   async upload(file: Express.Multer.File, userId: string): Promise<StorageUploadResult> {
-    const ext = file.originalname.split('.').pop() || 'bin';
-    const key = `uploads/${userId}/${uuid()}.${ext}`;
-    // TODO: Install @aws-sdk/client-s3 and implement real upload
-    // const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
-    // const client = new S3Client({ region: this.config.region, credentials: { accessKeyId: this.config.accessKeyId, secretAccessKey: this.config.secretAccessKey }, endpoint: this.config.endpoint, forcePathStyle: this.config.forcePathStyle });
-    // await client.send(new PutObjectCommand({ Bucket: this.config.bucket, Key: key, Body: file.buffer, ContentType: file.mimetype }));
-    return { url: this.getPublicUrl(key), key, sizeBytes: file.size, mimeType: file.mimetype };
+    const extension = path
+      .extname(path.basename(file.originalname))
+      .replace(/[^.a-z0-9]/gi, '')
+      .toLowerCase();
+    const key = `uploads/${userId}/${uuid()}${extension || '.bin'}`;
+    const url = this.getPublicUrl(key);
+
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.config.bucket,
+        Key: key,
+        Body: file.buffer,
+        ContentType: file.mimetype,
+      }),
+    );
+
+    return { url, key, sizeBytes: file.size, mimeType: file.mimetype };
   }
 
   async delete(key: string): Promise<void> {
-    // TODO: Implement S3 delete
-    // const { S3Client, DeleteObjectCommand } = require('@aws-sdk/client-s3');
-    // const client = new S3Client({ ... });
-    // await client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }));
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.config.bucket, Key: key }));
   }
 
-  async getSignedUrl(key: string, expiresInSec = 3600): Promise<string> {
-    // TODO: Implement presigned URL generation
-    return this.getPublicUrl(key);
+  async getSignedUrl(key: string, expiresInSec = 900, contentType?: string): Promise<string> {
+    if (expiresInSec < 1 || expiresInSec > 604800) {
+      throw new Error('S3 presigned URL expiry must be between 1 and 604800 seconds');
+    }
+    const command = new PutObjectCommand({
+      Bucket: this.config.bucket,
+      Key: key,
+      ContentType: contentType,
+    });
+    return getSignedUrl(this.client, command, {
+      expiresIn: expiresInSec,
+      signableHeaders: contentType ? new Set(['content-type']) : undefined,
+    });
   }
 
   getPublicUrl(key: string): string {
-    if (this.config.endpoint) {
-      return `${this.config.endpoint}/${this.config.bucket}/${key}`;
+    const encodedKey = key.split('/').map(encodeURIComponent).join('/');
+    if (this.config.publicUrl) {
+      return `${this.config.publicUrl.replace(/\/+$/, '')}/${encodedKey}`;
     }
-    return `https://${this.config.bucket}.s3.${this.config.region}.amazonaws.com/${key}`;
+    if (this.config.endpoint) {
+      return `${this.config.endpoint.replace(/\/+$/, '')}/${this.config.bucket}/${encodedKey}`;
+    }
+    return `https://${this.config.bucket}.s3.${this.config.region}.amazonaws.com/${encodedKey}`;
   }
 }

@@ -8,6 +8,6 @@ export interface StorageUploadResult {
 export interface StorageProvider {
   upload(file: Express.Multer.File, userId: string): Promise<StorageUploadResult>;
   delete(key: string): Promise<void>;
-  getSignedUrl(key: string, expiresInSec?: number): Promise<string>;
+  getSignedUrl(key: string, expiresInSec?: number, contentType?: string): Promise<string>;
   getPublicUrl(key: string): string;
 }

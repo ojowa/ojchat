@@ -16,6 +16,7 @@ import { ApiTags, ApiOperation, ApiBearerAuth, ApiConsumes } from '@nestjs/swagg
 import { Response } from 'express';
 import * as fs from 'fs';
 import * as path from 'path';
+import { PresignedUrlDto } from './dto';
 import { MediaService } from './media.service';
 
 @ApiTags('Media')
@@ -38,7 +39,7 @@ export class MediaController {
 
   @Post('presigned-url')
   @ApiOperation({ summary: 'Get presigned URL' })
-  presigned(@Headers('x-user-id') userId: string, @Body() body: any) {
+  presigned(@Headers('x-user-id') userId: string, @Body() body: PresignedUrlDto) {
     return this.mediaService.getPresignedUrl(userId, body);
   }
 

@@ -1,5 +1,4 @@
-import { v4 as uuid } from 'uuid';
-import { StorageProvider, StorageUploadResult } from './storage-provider.interface';
+import { S3StorageProvider } from './s3-storage.provider';
 
 export interface R2Config {
   accountId: string;
@@ -9,32 +8,27 @@ export interface R2Config {
   publicUrl?: string;
 }
 
-export class R2StorageProvider implements StorageProvider {
-  private config: R2Config;
-
+export class R2StorageProvider extends S3StorageProvider {
   constructor(config: R2Config) {
-    this.config = config;
+    super({
+      region: 'auto',
+      endpoint: `https://${config.accountId}.r2.cloudflarestorage.com`,
+      forcePathStyle: true,
+      accessKeyId: config.accessKeyId,
+      secretAccessKey: config.secretAccessKey,
+      bucket: config.bucket,
+      publicUrl: config.publicUrl,
+    });
+    if (!config.accountId) {
+      throw new Error('Cloudflare R2 storage requires an account ID');
+    }
   }
 
-  async upload(file: Express.Multer.File, userId: string): Promise<StorageUploadResult> {
-    const ext = file.originalname.split('.').pop() || 'bin';
-    const key = `uploads/${userId}/${uuid()}.${ext}`;
-    // TODO: Install @aws-sdk/client-s3 and implement real upload (R2 uses S3-compatible API)
-    // const { S3Client, PutObjectCommand } = require('@aws-sdk/client-s3');
-    // const client = new S3Client({ region: 'auto', endpoint: `https://${this.config.accountId}.r2.cloudflarestorage.com`, credentials: { accessKeyId: this.config.accessKeyId, secretAccessKey: this.config.secretAccessKey } });
-    // await client.send(new PutObjectCommand({ Bucket: this.config.bucket, Key: key, Body: file.buffer, ContentType: file.mimetype }));
-    return { url: this.getPublicUrl(key), key, sizeBytes: file.size, mimeType: file.mimetype };
-  }
-
-  async delete(key: string): Promise<void> {
-    // TODO: Implement R2 delete
-  }
-
-  async getSignedUrl(key: string, expiresInSec = 3600): Promise<string> {
-    return this.getPublicUrl(key);
-  }
-
-  getPublicUrl(key: string): string {
-    return `${this.config.publicUrl || `https://${this.config.bucket}.r2.dev`}/${key}`;
+  override getPublicUrl(key: string): string {
+    if (!this.config.publicUrl) {
+      throw new Error('Cloudflare R2 storage requires a public URL or custom domain');
+    }
+    const encodedKey = key.split('/').map(encodeURIComponent).join('/');
+    return `${this.config.publicUrl.replace(/\/+$/, '')}/${encodedKey}`;
   }
 }

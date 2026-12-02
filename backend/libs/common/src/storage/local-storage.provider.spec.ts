@@ -45,4 +45,10 @@ describe('LocalStorageProvider', () => {
       'http://localhost:3000/media/files/user-1/file.png',
     );
   });
+
+  it('does not present a public file URL as a presigned upload URL', async () => {
+    await expect(provider.getSignedUrl('user-1/file.png')).rejects.toThrow(
+      'Presigned uploads require S3-compatible storage',
+    );
+  });
 });

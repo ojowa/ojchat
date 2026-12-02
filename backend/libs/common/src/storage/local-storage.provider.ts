@@ -35,8 +35,10 @@ export class LocalStorageProvider implements StorageProvider {
     if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
   }
 
-  async getSignedUrl(key: string, _expiresInSec?: number): Promise<string> {
-    return this.getPublicUrl(key);
+  async getSignedUrl(_key: string, _expiresInSec?: number, _contentType?: string): Promise<string> {
+    throw new Error(
+      'Presigned uploads require S3-compatible storage; use multipart upload locally',
+    );
   }
 
   getPublicUrl(key: string): string {
