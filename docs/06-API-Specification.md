@@ -35,7 +35,7 @@
 
 | Environment | Base URL |
 |---|---|
-| Production | `https://api.ojchat.app/v1` |
+| Production | `https://ojchat-backend.vercel.app/v1` |
 | Staging | `https://api.staging.ojchat.app/v1` |
 | Local | `http://localhost:3000/v1` |
 
@@ -275,7 +275,7 @@ POST /v1/auth/register
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/auth/register \
+curl -X POST https://ojchat-backend.vercel.app/v1/auth/register \
   -H "Content-Type: application/json" \
   -d '{
     "email": "user@example.com",
@@ -375,7 +375,7 @@ POST /v1/auth/login
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/auth/login \
+curl -X POST https://ojchat-backend.vercel.app/v1/auth/login \
   -H "Content-Type: application/json" \
   -d '{
     "identifier": "user@example.com",
@@ -445,7 +445,7 @@ POST /v1/auth/otp/send
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/auth/otp/send \
+curl -X POST https://ojchat-backend.vercel.app/v1/auth/otp/send \
   -H "Content-Type: application/json" \
   -d '{
     "channel": "email",
@@ -507,7 +507,7 @@ POST /v1/auth/otp/verify
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/auth/otp/verify \
+curl -X POST https://ojchat-backend.vercel.app/v1/auth/otp/verify \
   -H "Content-Type: application/json" \
   -d '{
     "identifier": "user@example.com",
@@ -563,7 +563,7 @@ POST /v1/auth/refresh
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/auth/refresh \
+curl -X POST https://ojchat-backend.vercel.app/v1/auth/refresh \
   -H "Content-Type: application/json" \
   -d '{"refresh_token": "rt_x1y2z3..."}'
 ```
@@ -609,7 +609,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/auth/logout \
+curl -X POST https://ojchat-backend.vercel.app/v1/auth/logout \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"sessionId": "00000000-0000-4000-8000-000000000001"}'
@@ -663,7 +663,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/auth/devices \
+curl -X GET https://ojchat-backend.vercel.app/v1/auth/devices \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -702,7 +702,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X DELETE https://api.ojchat.app/v1/auth/devices/dev_def456 \
+curl -X DELETE https://ojchat-backend.vercel.app/v1/auth/devices/dev_def456 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -747,7 +747,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/auth/biometric/register \
+curl -X POST https://ojchat-backend.vercel.app/v1/auth/biometric/register \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -813,7 +813,7 @@ POST /v1/auth/biometric/login
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/auth/biometric/login \
+curl -X POST https://ojchat-backend.vercel.app/v1/auth/biometric/login \
   -H "Content-Type: application/json" \
   -d '{
     "device_id": "dev_abc123",
@@ -851,7 +851,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X DELETE https://api.ojchat.app/v1/auth/biometric/bio_xyz789 \
+curl -X DELETE https://ojchat-backend.vercel.app/v1/auth/biometric/bio_xyz789 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -894,7 +894,7 @@ POST /v1/auth/password/forgot
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/auth/password/forgot \
+curl -X POST https://ojchat-backend.vercel.app/v1/auth/password/forgot \
   -H "Content-Type: application/json" \
   -d '{"email": "user@example.com"}'
 ```
@@ -946,7 +946,7 @@ POST /v1/auth/password/reset
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/auth/password/reset \
+curl -X POST https://ojchat-backend.vercel.app/v1/auth/password/reset \
   -H "Content-Type: application/json" \
   -d '{
     "resetToken": "eyJ...",
@@ -1000,7 +1000,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/users/me \
+curl -X GET https://ojchat-backend.vercel.app/v1/users/me \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -1074,7 +1074,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X PATCH https://api.ojchat.app/v1/users/me \
+curl -X PATCH https://ojchat-backend.vercel.app/v1/users/me \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -1140,7 +1140,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/users/usr_x9y8z7w6 \
+curl -X GET https://ojchat-backend.vercel.app/v1/users/usr_x9y8z7w6 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -1208,7 +1208,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X PUT https://api.ojchat.app/v1/users/me/preferences \
+curl -X PUT https://ojchat-backend.vercel.app/v1/users/me/preferences \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -1253,7 +1253,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/users/me/preferences \
+curl -X GET https://ojchat-backend.vercel.app/v1/users/me/preferences \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -1299,7 +1299,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/users/usr_x9y8z7w6/block \
+curl -X POST https://ojchat-backend.vercel.app/v1/users/usr_x9y8z7w6/block \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"reason": "harassment"}'
@@ -1333,7 +1333,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X DELETE https://api.ojchat.app/v1/users/usr_x9y8z7w6/block \
+curl -X DELETE https://ojchat-backend.vercel.app/v1/users/usr_x9y8z7w6/block \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -1379,7 +1379,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/users/me/blocks?page=1&limit=20" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/users/me/blocks?page=1&limit=20" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -1429,7 +1429,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/users/usr_x9y8z7w6/report \
+curl -X POST https://ojchat-backend.vercel.app/v1/users/usr_x9y8z7w6/report \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -1481,7 +1481,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X DELETE https://api.ojchat.app/v1/users/me \
+curl -X DELETE https://ojchat-backend.vercel.app/v1/users/me \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -1540,7 +1540,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/profile/photos \
+curl -X GET https://ojchat-backend.vercel.app/v1/profile/photos \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -1597,7 +1597,7 @@ Content-Type: multipart/form-data
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/profile/photos \
+curl -X POST https://ojchat-backend.vercel.app/v1/profile/photos \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -F "photo=@/path/to/photo.jpg" \
   -F "is_primary=true"
@@ -1632,7 +1632,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X DELETE https://api.ojchat.app/v1/profile/photos/photo_abc123 \
+curl -X DELETE https://ojchat-backend.vercel.app/v1/profile/photos/photo_abc123 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -1672,7 +1672,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X PUT https://api.ojchat.app/v1/profile/photos/order \
+curl -X PUT https://ojchat-backend.vercel.app/v1/profile/photos/order \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"photo_ids": ["photo_def456", "photo_abc123", "photo_ghi789"]}'
@@ -1706,7 +1706,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X PUT https://api.ojchat.app/v1/profile/photos/photo_abc123/primary \
+curl -X PUT https://ojchat-backend.vercel.app/v1/profile/photos/photo_abc123/primary \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -1748,7 +1748,7 @@ Content-Type: multipart/form-data
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/profile/verification/request \
+curl -X POST https://ojchat-backend.vercel.app/v1/profile/verification/request \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -F "selfie=@/path/to/selfie.jpg" \
   -F "method=selfie"
@@ -1794,7 +1794,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/profile/verification \
+curl -X GET https://ojchat-backend.vercel.app/v1/profile/verification \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -1855,7 +1855,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/matching/feed?page=1&limit=20" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/matching/feed?page=1&limit=20" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -1934,7 +1934,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/matching/like/usr_x9y8z7w6 \
+curl -X POST https://ojchat-backend.vercel.app/v1/matching/like/usr_x9y8z7w6 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"like_type": "normal"}'
@@ -1968,7 +1968,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/matching/pass/usr_x9y8z7w6 \
+curl -X POST https://ojchat-backend.vercel.app/v1/matching/pass/usr_x9y8z7w6 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2009,7 +2009,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/matching/superlike/usr_x9y8z7w6 \
+curl -X POST https://ojchat-backend.vercel.app/v1/matching/superlike/usr_x9y8z7w6 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2053,7 +2053,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/matching/undo \
+curl -X POST https://ojchat-backend.vercel.app/v1/matching/undo \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2113,7 +2113,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/matching/matches?page=1&limit=20" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/matching/matches?page=1&limit=20" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2146,7 +2146,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X DELETE https://api.ojchat.app/v1/matching/matches/mtch_abc123 \
+curl -X DELETE https://ojchat-backend.vercel.app/v1/matching/matches/mtch_abc123 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2202,7 +2202,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/matching/liked-you?page=1&limit=20" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/matching/liked-you?page=1&limit=20" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2247,7 +2247,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/matching/compatibility/usr_x9y8z7w6 \
+curl -X GET https://ojchat-backend.vercel.app/v1/matching/compatibility/usr_x9y8z7w6 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2296,7 +2296,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/matching/scam-check/usr_x9y8z7w6 \
+curl -X GET https://ojchat-backend.vercel.app/v1/matching/scam-check/usr_x9y8z7w6 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2351,7 +2351,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/matching/safety-score/usr_x9y8z7w6 \
+curl -X GET https://ojchat-backend.vercel.app/v1/matching/safety-score/usr_x9y8z7w6 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2415,7 +2415,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/chat/conversations?page=1&limit=20" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/chat/conversations?page=1&limit=20" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2504,7 +2504,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/chat/conversations/conv_xyz789/messages?limit=50" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/chat/conversations/conv_xyz789/messages?limit=50" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2565,7 +2565,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/chat/conversations/conv_xyz789/messages \
+curl -X POST https://ojchat-backend.vercel.app/v1/chat/conversations/conv_xyz789/messages \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -2623,7 +2623,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/chat/conversations/conv_xyz789/messages/msg_abc123/reactions \
+curl -X POST https://ojchat-backend.vercel.app/v1/chat/conversations/conv_xyz789/messages/msg_abc123/reactions \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"emoji": "heart", "action": "add"}'
@@ -2667,7 +2667,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X PUT https://api.ojchat.app/v1/chat/conversations/conv_xyz789/read \
+curl -X PUT https://ojchat-backend.vercel.app/v1/chat/conversations/conv_xyz789/read \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"last_read_message_id": "msg_def456"}'
@@ -2712,7 +2712,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/chat/conversations/conv_xyz789/typing \
+curl -X POST https://ojchat-backend.vercel.app/v1/chat/conversations/conv_xyz789/typing \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"is_typing": true}'
@@ -2767,7 +2767,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/chat/messages/search?q=coffee+shop" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/chat/messages/search?q=coffee+shop" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2808,7 +2808,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X DELETE https://api.ojchat.app/v1/chat/conversations/conv_xyz789/messages/msg_abc123 \
+curl -X DELETE https://ojchat-backend.vercel.app/v1/chat/conversations/conv_xyz789/messages/msg_abc123 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -2886,7 +2886,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/calls/start \
+curl -X POST https://ojchat-backend.vercel.app/v1/calls/start \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -2932,7 +2932,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/calls/call_abc123/answer \
+curl -X POST https://ojchat-backend.vercel.app/v1/calls/call_abc123/answer \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"sdp_answer": "base64-encoded-sdp-answer"}'
@@ -2982,7 +2982,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/calls/call_abc123/reject \
+curl -X POST https://ojchat-backend.vercel.app/v1/calls/call_abc123/reject \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"reason": "busy"}'
@@ -3040,7 +3040,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/calls/call_abc123/end \
+curl -X POST https://ojchat-backend.vercel.app/v1/calls/call_abc123/end \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"reason": "user_ended"}'
@@ -3111,7 +3111,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/calls/history?call_type=video&direction=outgoing" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/calls/history?call_type=video&direction=outgoing" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -3168,7 +3168,7 @@ Content-Type: multipart/form-data
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/media/upload \
+curl -X POST https://ojchat-backend.vercel.app/v1/media/upload \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -F "file=@/path/to/image.jpg" \
   -F "purpose=message_image"
@@ -3224,7 +3224,7 @@ only.
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/media/presigned-url \
+curl -X POST https://ojchat-backend.vercel.app/v1/media/presigned-url \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -3349,7 +3349,7 @@ GET /v1/payments/plans
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/payments/plans?country=NG"
+curl -X GET "https://ojchat-backend.vercel.app/v1/payments/plans?country=NG"
 ```
 
 ---
@@ -3423,7 +3423,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/payments/subscribe \
+curl -X POST https://ojchat-backend.vercel.app/v1/payments/subscribe \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -3481,7 +3481,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/payments/subscribe/cancel \
+curl -X POST https://ojchat-backend.vercel.app/v1/payments/subscribe/cancel \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"reason": "too_expensive"}'
@@ -3536,7 +3536,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X PUT https://api.ojchat.app/v1/payments/subscribe/upgrade \
+curl -X PUT https://ojchat-backend.vercel.app/v1/payments/subscribe/upgrade \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -3592,7 +3592,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/payments/initialize \
+curl -X POST https://ojchat-backend.vercel.app/v1/payments/initialize \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -3653,7 +3653,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/payments/verify \
+curl -X POST https://ojchat-backend.vercel.app/v1/payments/verify \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"reference": "CKA-TXN-INIT123"}'
@@ -3719,7 +3719,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/payments/history?page=1&limit=20" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/payments/history?page=1&limit=20" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -3771,7 +3771,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/payments/refund/txn_xyz789 \
+curl -X POST https://ojchat-backend.vercel.app/v1/payments/refund/txn_xyz789 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -3869,7 +3869,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/notifications?filter=unread" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/notifications?filter=unread" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -3920,7 +3920,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/notifications/preferences \
+curl -X GET https://ojchat-backend.vercel.app/v1/notifications/preferences \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -3972,7 +3972,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X PUT https://api.ojchat.app/v1/notifications/preferences \
+curl -X PUT https://ojchat-backend.vercel.app/v1/notifications/preferences \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -4029,7 +4029,7 @@ Or to mark all as read:
 **Curl Example:**
 
 ```bash
-curl -X PUT https://api.ojchat.app/v1/notifications/read \
+curl -X PUT https://ojchat-backend.vercel.app/v1/notifications/read \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"mark_all": true}'
@@ -4088,7 +4088,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/notifications/broadcast \
+curl -X POST https://ojchat-backend.vercel.app/v1/notifications/broadcast \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -4165,7 +4165,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/search/users?q=designer&age_min=22&age_max=30&verified=true" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/search/users?q=designer&age_min=22&age_max=30&verified=true" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -4215,7 +4215,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/search/autocomplete?q=Chi" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/search/autocomplete?q=Chi" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -4281,7 +4281,7 @@ POST /v1/admin/login
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/admin/login \
+curl -X POST https://ojchat-backend.vercel.app/v1/admin/login \
   -H "Content-Type: application/json" \
   -d '{
     "email": "admin@ojchat.app",
@@ -4343,7 +4343,7 @@ POST /v1/admin/2fa/verify
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/admin/2fa/verify \
+curl -X POST https://ojchat-backend.vercel.app/v1/admin/2fa/verify \
   -H "Content-Type: application/json" \
   -d '{
     "temp_token": "tmp_admin...",
@@ -4422,7 +4422,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/admin/dashboard?period=7d" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/admin/dashboard?period=7d" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -4486,7 +4486,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/admin/users?status=active&verified=true" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/admin/users?status=active&verified=true" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -4545,7 +4545,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/admin/users/usr_a1b2c3d4e5f6 \
+curl -X GET https://ojchat-backend.vercel.app/v1/admin/users/usr_a1b2c3d4e5f6 \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -4591,7 +4591,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/admin/users/usr_a1b2c3d4e5f6/suspend \
+curl -X POST https://ojchat-backend.vercel.app/v1/admin/users/usr_a1b2c3d4e5f6/suspend \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -4646,7 +4646,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/admin/users/usr_a1b2c3d4e5f6/ban \
+curl -X POST https://ojchat-backend.vercel.app/v1/admin/users/usr_a1b2c3d4e5f6/ban \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -4694,7 +4694,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/admin/users/usr_a1b2c3d4e5f6/unsuspend \
+curl -X POST https://ojchat-backend.vercel.app/v1/admin/users/usr_a1b2c3d4e5f6/unsuspend \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{"reason": "overturn_after_review"}'
@@ -4767,7 +4767,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/admin/reports?status=pending_review&priority=high" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/admin/reports?status=pending_review&priority=high" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -4823,7 +4823,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/admin/reports/rpt_xyz789/resolve \
+curl -X POST https://ojchat-backend.vercel.app/v1/admin/reports/rpt_xyz789/resolve \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -4882,7 +4882,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/admin/analytics?metric=registrations&period=30d&granularity=day" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/admin/analytics?metric=registrations&period=30d&granularity=day" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -4944,7 +4944,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET "https://api.ojchat.app/v1/admin/audit-log?action=user_suspend" \
+curl -X GET "https://ojchat-backend.vercel.app/v1/admin/audit-log?action=user_suspend" \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -5009,7 +5009,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X GET https://api.ojchat.app/v1/admin/settings \
+curl -X GET https://ojchat-backend.vercel.app/v1/admin/settings \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..."
 ```
 
@@ -5054,7 +5054,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X PUT https://api.ojchat.app/v1/admin/settings \
+curl -X PUT https://ojchat-backend.vercel.app/v1/admin/settings \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -5106,7 +5106,7 @@ Authorization: Bearer <admin_access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/admin/broadcast \
+curl -X POST https://ojchat-backend.vercel.app/v1/admin/broadcast \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{
@@ -5174,7 +5174,7 @@ Authorization: Bearer <access_token>
 **Curl Example:**
 
 ```bash
-curl -X POST https://api.ojchat.app/v1/crypto/prekeys \
+curl -X POST https://ojchat-backend.vercel.app/v1/crypto/prekeys \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
   -d '{

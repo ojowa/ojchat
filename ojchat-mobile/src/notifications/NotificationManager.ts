@@ -247,14 +247,14 @@ export class NotificationManager {
         id: 'messages',
         name: 'Messages',
         importance: AndroidImportance.HIGH,
-        vibrationPattern: [0, 250, 250, 250],
+        vibrationPattern: [1, 250, 250, 250],
         lightColor: '#FF6B6B',
       },
       {
         id: 'calls',
         name: 'Calls',
         importance: AndroidImportance.HIGH,
-        vibrationPattern: [0, 1000],
+        vibrationPattern: [1, 1000],
       },
       {
         id: 'matches',

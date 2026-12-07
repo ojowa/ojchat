@@ -212,7 +212,7 @@ export class RateLimitGuard implements CanActivate {
 import { RNSSLPinning } from 'react-native-ssl-pinning';
 
 const CERTIFICATE_PINS = {
-  'api.ojchat.app': ['sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='],
+  'ojchat-backend.vercel.app': ['sha256/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='],
   'cdn.ojchat.app': ['sha256/BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB='],
 };
 

@@ -3075,8 +3075,8 @@ module.exports = {
 
 ```bash
 # .env
-EXPO_PUBLIC_API_URL=https://api.ojchat.app/v1
-EXPO_PUBLIC_WS_URL=wss://ws.ojchat.app
+EXPO_PUBLIC_API_URL=https://ojchat-backend.vercel.app/v1
+EXPO_PUBLIC_WS_URL=https://ojchat-backend.vercel.app
 EXPO_PUBLIC_GOOGLE_MAPS_KEY=your_google_maps_key
 EXPO_PUBLIC_TURN_USERNAME=ojchat-user
 EXPO_PUBLIC_TURN_CREDENTIAL=ojchat-turn-secret
@@ -3111,8 +3111,8 @@ EXPO_PUBLIC_AMPLITUDE_KEY=your_amplitude_key
     "production": {
       "autoIncrement": true,
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://api.ojchat.app/v1",
-        "EXPO_PUBLIC_WS_URL": "wss://ws.ojchat.app"
+        "EXPO_PUBLIC_API_URL": "https://ojchat-backend.vercel.app/v1",
+        "EXPO_PUBLIC_WS_URL": "https://ojchat-backend.vercel.app"
       }
     }
   },

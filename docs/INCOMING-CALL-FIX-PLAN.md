@@ -92,5 +92,6 @@ For the foreground path, target incoming UI and ringtone within one second of th
 - The recipient must explicitly tap Accept before any SDP answer or `call.answered` event is sent.
 - Audio and video calls use the correct media type end-to-end.
 - Foreground incoming UI and ringtone meet the one-second target under normal test conditions.
-- Background/terminated delivery, declines, timeouts, permission failures, and disconnects produce no false answered state or orphaned active call.
+- Background/terminated delivery, declines, timeouts, permis
+sion failures, and disconnects produce no false answered state or orphaned active call.
 - Focused tests pass on mobile and backend, with iOS and Android device checks recorded.

@@ -13,9 +13,11 @@ import { Input } from '../../components/common/Input';
 import { Button } from '../../components/common/Button';
 import { useAuth } from '../../hooks/useAuth';
 import { apiClient } from '../../services/api/apiClient';
+import { getCachedApiUrl } from '../../lib/network';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import { logger } from '../../utils/logger';
 
 interface LoginScreenProps {
   navigation: any;
@@ -30,19 +32,39 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
   const cooldownRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const handleLogin = async () => {
+    logger.info('Sign-in button pressed', {
+      hasIdentifier: Boolean(identifier.trim()),
+      hasPassword: Boolean(password),
+      cooldown,
+    });
     if (!identifier || !password || cooldown > 0) return;
     setServerError(null);
+    logger.info('Sign-in attempt started');
     try {
       const result = await login(identifier, password);
+      logger.info('Sign-in request succeeded', {
+        requires2FA: Boolean(result?.requires2fa),
+        authenticated: Boolean(result?.user && result?.tokens),
+      });
       if (result?.requires2fa) {
         navigation.navigate('TwoFactorVerify');
       } else if (result?.user && result?.tokens) {
         // RootNavigator switches to Main when isAuthenticated becomes true
       }
     } catch (err: any) {
+      const requestId = err?.response?.data?.error?.requestId;
+      logger.warn('Sign-in request failed', {
+        code: err?.code,
+        status: err?.response?.status,
+        requestId,
+        isAxiosError: Boolean(err?.isAxiosError),
+        errorType: err instanceof Error ? err.name : typeof err,
+        apiBaseURL: getCachedApiUrl() ?? apiClient.defaults.baseURL ?? null,
+        message: err?.isAxiosError ? err.message : undefined,
+      });
       const msg =
         err?.code === 'ECONNABORTED' || err?.code === 'ERR_NETWORK'
-          ? `Cannot reach server at ${apiClient.defaults.baseURL}. Check your WiFi.`
+          ? `Cannot reach server at ${getCachedApiUrl() ?? 'the configured API'}. Check your WiFi.`
           : err?.response?.data?.message || err?.message || 'Login failed';
       setServerError(msg);
       setCooldown(5);
