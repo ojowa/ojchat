@@ -39,6 +39,18 @@ But the system is undermined by three systemic failures:
 
 **Status:** U1–U11 implemented and verified with mobile TypeScript typecheck and lint.
 
+- [x] U1 — Discover swipe-card overlap
+- [x] U2 — Chat read receipts and reactions
+- [x] U3 — Avatar-less profile hero
+- [x] U4 — Moments top inset
+- [x] U5 — Moments double header
+- [x] U6 — Subscription billing and plan-selection integrity
+- [x] U7 — Android account deletion
+- [x] U8 — Chat reactions/replies comparator
+- [x] U9 — Typing indicator and keyboard offset
+- [x] U10 — Button spacing and keyboard avoidance
+- [x] U11 — Call copy, call controls, OTP, refresh/overflow fixes
+
 | ID | Issue | Evidence | Impact |
 | --- | --- | --- | --- |
 | **U1** | **Swipe card hides the plan banner + Upgrade button.** `frontCard` is `position:'absolute', inset:0` and paints over the in-flow `planBanner`; `backCard` has the same coverage. | `DiscoverScreen.tsx:263` vs `:207-232` (banner), `:222-229` (Upgrade) | The daily-limits banner and the **only in-app Upgrade affordance on Discover** are hidden and untappable whenever `planInfo` exists. Revenue-path bug. |

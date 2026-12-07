@@ -29,6 +29,7 @@ interface PlanData {
   displayName: string;
   tagline: string;
   price: number;
+  priceYearly?: number;
   currency: string;
   features: (PlanFeature | string)[];
   isPopular?: boolean;
@@ -50,7 +51,10 @@ const PlanCard: React.FC<{
     return `${currency} ${amount.toFixed(2)}`;
   };
 
-  const displayedPrice = isYearly ? price * 12 * 0.8 : price;
+  const yearlyPrice = plan.priceYearly;
+  const displayedPrice = isYearly
+    ? (yearlyPrice && yearlyPrice > 0 ? yearlyPrice : 0)
+    : price;
 
   return (
     <View style={[styles.planCard, isSelected && styles.planCardSelected]}>
@@ -69,6 +73,8 @@ const PlanCard: React.FC<{
       <View style={styles.priceRow}>
         {isFree ? (
           <Text style={styles.priceAmount}>Free</Text>
+        ) : isYearly && (!yearlyPrice || yearlyPrice <= 0) ? (
+          <Text style={styles.priceAmount}>Yearly unavailable</Text>
         ) : (
           <>
             <Text style={styles.priceAmount}>{formatPrice(displayedPrice, plan.currency || 'NGN')}</Text>
@@ -151,6 +157,9 @@ const SubscriptionScreen: React.FC = () => {
   });
 
   const plans: PlanData[] = plansData || [];
+  const selectedPlanData = plans.find((plan) => plan.planId === selectedPlan);
+  const selectedYearlyUnavailable =
+    isYearly && (!selectedPlanData?.priceYearly || selectedPlanData.priceYearly <= 0);
   const sortedPlans = [...plans].sort((a, b) => {
     if (a.isFree && !b.isFree) return -1;
     if (!a.isFree && b.isFree) return 1;
@@ -162,6 +171,13 @@ const SubscriptionScreen: React.FC = () => {
     if (!selectedPlan) {
       Alert.alert('Select a plan', 'Please choose a plan first.');
       return;
+    }
+    if (isYearly) {
+      const plan = plans.find((item) => item.planId === selectedPlan);
+      if (!plan?.priceYearly || plan.priceYearly <= 0) {
+        Alert.alert('Yearly billing unavailable', 'This plan does not offer yearly billing.');
+        return;
+      }
     }
     subscribeMutation.mutate(selectedPlan);
   };
@@ -214,11 +230,6 @@ const SubscriptionScreen: React.FC = () => {
               activeOpacity={0.7}
             >
               <Text style={[styles.toggleText, isYearly && styles.toggleTextActive]}>Yearly</Text>
-              {isYearly && (
-                <View style={styles.discountBadge}>
-                  <Text style={styles.discountBadgeText}>Save 20%</Text>
-                </View>
-              )}
             </TouchableOpacity>
           </View>
 
@@ -242,11 +253,15 @@ const SubscriptionScreen: React.FC = () => {
             <TouchableOpacity
               style={styles.subscribeNowButton}
               onPress={handleSubscribe}
-              disabled={subscribeMutation.isPending}
+              disabled={subscribeMutation.isPending || selectedYearlyUnavailable}
               activeOpacity={0.7}
             >
               <Text style={styles.subscribeNowButtonText}>
-                {subscribeMutation.isPending ? 'Subscribing...' : 'Subscribe Now'}
+                {subscribeMutation.isPending
+                  ? 'Subscribing...'
+                  : selectedYearlyUnavailable
+                    ? 'Yearly Billing Unavailable'
+                    : 'Subscribe Now'}
               </Text>
             </TouchableOpacity>
           </View>

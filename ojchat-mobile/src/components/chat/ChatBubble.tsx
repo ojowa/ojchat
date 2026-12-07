@@ -23,7 +23,7 @@ interface ChatBubbleProps {
 
 const getStatusIcon = (status: string) => {
   if (status === 'read') return 'checkmark-done';
-  if (status === 'delivered') return 'checkmark-done';
+  if (status === 'delivered') return 'checkmark';
   if (status === 'sent') return 'checkmark';
   if (status === 'pending') return 'time-outline';
   if (status === 'failed') return 'alert-circle';
@@ -102,8 +102,8 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
         {renderContent()}
         {message.reactions && message.reactions.length > 0 && (
           <View style={styles.reactions}>
-            {message.reactions.map((r, i) => (
-              <Text key={i} style={styles.reaction}>
+            {message.reactions.map((r) => (
+                <Text key={`${r.userId}-${r.emoji}-${r.createdAt}`} style={styles.reaction}>
                 {r.emoji}
               </Text>
             ))}

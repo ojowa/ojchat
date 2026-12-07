@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   RefreshControl,
   Alert,
-  useWindowDimensions,
   Modal,
   TextInput,
   Platform,
@@ -334,7 +333,6 @@ const CreateMomentModal: React.FC<{
 };
 
 const MomentsScreen: React.FC = () => {
-  const { width: SCREEN_WIDTH } = useWindowDimensions();
   const user = useAppStore((s) => s.user);
   const queryClient = useQueryClient();
   const momentsQuery = useMoments();

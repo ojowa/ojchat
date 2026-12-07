@@ -233,27 +233,29 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
           </View>
         )}
 
-        <SwipeableCard
-          profile={profiles[0].profile}
-          compatibilityScore={profiles[0].overallScore || profiles[0].compatibility?.overallScore}
-          disabled={isSwiping}
-          resetToken={resetToken}
-          onSwipeLeft={onPass}
-          onSwipeRight={onLike}
-          onSuperLike={onSuperLike}
-          onUndo={() => undoMutation.mutate()}
-          style={styles.frontCard}
-        />
-        {profiles[1] && (
+        <View style={styles.cardArea}>
           <SwipeableCard
-            profile={profiles[1].profile}
-            compatibilityScore={profiles[1].overallScore || profiles[1].compatibility?.overallScore}
-            disabled
-            onSwipeLeft={() => undefined}
-            onSwipeRight={() => undefined}
-            style={styles.backCard}
+            profile={profiles[0].profile}
+            compatibilityScore={profiles[0].overallScore || profiles[0].compatibility?.overallScore}
+            disabled={isSwiping}
+            resetToken={resetToken}
+            onSwipeLeft={onPass}
+            onSwipeRight={onLike}
+            onSuperLike={onSuperLike}
+            onUndo={() => undoMutation.mutate()}
+            style={styles.frontCard}
           />
-        )}
+          {profiles[1] && (
+            <SwipeableCard
+              profile={profiles[1].profile}
+              compatibilityScore={profiles[1].overallScore || profiles[1].compatibility?.overallScore}
+              disabled
+              onSwipeLeft={() => undefined}
+              onSwipeRight={() => undefined}
+              style={styles.backCard}
+            />
+          )}
+        </View>
       </View>
     </SafeAreaView>
   );
@@ -262,6 +264,7 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.md },
+  cardArea: { flex: 1, position: 'relative' },
   frontCard: { flex: 1 },
   backCard: {
     position: 'absolute',
