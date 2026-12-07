@@ -61,7 +61,7 @@ function isMediaPath(pathname: string): boolean {
 function getVersionedMediaPath(apiBase: ApiBase, pathname: string): string {
   const basePath = apiBase.pathname.replace(/\/+$/, '');
   const versionPrefix = basePath.endsWith('/v1') ? basePath : `${basePath}/v1`;
-  const mediaSuffix = pathname.replace(/^\/(?:v1\/)?media\/?/, '');
+  const mediaSuffix = pathname.replace(/^\/(?:v1\/)?media/, '');
   return `${versionPrefix}/media${mediaSuffix}`;
 }
 
