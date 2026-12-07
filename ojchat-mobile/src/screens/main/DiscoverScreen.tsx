@@ -11,6 +11,11 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+
+import { ErrorState } from '../../components/common/ErrorState';
+import { LoadingSpinner } from '../../components/common/LoadingSpinner';
+import { SwipeableCard } from '../../components/dating/SwipeableCard';
+import { ENDPOINTS } from '../../constants/endpoints';
 import {
   useMatchFeed,
   useLike,
@@ -19,19 +24,15 @@ import {
   useUndo,
   usePlanInfo,
 } from '../../hooks/useMatch';
-import { SwipeableCard } from '../../components/dating/SwipeableCard';
-import { LoadingSpinner } from '../../components/common/LoadingSpinner';
-import { ErrorState } from '../../components/common/ErrorState';
-import { apiClient } from '../../services/api/apiClient';
-import { ENDPOINTS } from '../../constants/endpoints';
-import { colors } from '../../theme/colors';
-import { typography } from '../../theme/typography';
-import { spacing } from '../../theme/spacing';
-import { borderRadius } from '../../theme/borderRadius';
-import { useAppStore } from '../../store';
-import { logger } from '../../utils/logger';
-import type { MatchFeedItem, Profile } from '../../types/match';
 import type { MainTabScreenProps } from '../../navigation/types';
+import { apiClient } from '../../services/api/apiClient';
+import { useAppStore } from '../../store';
+import { borderRadius } from '../../theme/borderRadius';
+import { colors } from '../../theme/colors';
+import { spacing } from '../../theme/spacing';
+import { typography } from '../../theme/typography';
+import type { MatchFeedItem, Profile } from '../../types/match';
+import { logger } from '../../utils/logger';
 
 export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navigation }) => {
   const { data, isLoading, isError, refetch } = useMatchFeed();
@@ -248,7 +249,9 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
           {profiles[1] && (
             <SwipeableCard
               profile={profiles[1].profile}
-              compatibilityScore={profiles[1].overallScore || profiles[1].compatibility?.overallScore}
+              compatibilityScore={
+                profiles[1].overallScore || profiles[1].compatibility?.overallScore
+              }
               disabled
               onSwipeLeft={() => undefined}
               onSwipeRight={() => undefined}

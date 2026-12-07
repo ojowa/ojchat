@@ -1,3 +1,5 @@
+import { FlashList } from '@shopify/flash-list';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
@@ -12,27 +14,24 @@ import {
   Platform,
   PermissionsAndroid,
 } from 'react-native';
-import Ionicons from 'react-native-vector-icons/Ionicons';
-import { FlashList } from '@shopify/flash-list';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { apiClient } from '../../services/api/apiClient';
-import { ENDPOINTS } from '../../constants/endpoints';
-import { colors } from '../../theme/colors';
-import { typography } from '../../theme/typography';
-import { spacing } from '../../theme/spacing';
-import { borderRadius } from '../../theme/borderRadius';
-import { LoadingSpinner } from '../../components/common/LoadingSpinner';
-import { ErrorState } from '../../components/common/ErrorState';
-import { Avatar } from '../../components/common/Avatar';
-import { useAppStore } from '../../store';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
-import { Moment, MomentFeedResponse, MomentWithUser, MyMoment } from '../../types/moments';
-import { formatRelativeTime } from '../../utils/dateUtils';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 
-import { logger } from '../../utils/logger';
+import { Avatar } from '../../components/common/Avatar';
+import { ErrorState } from '../../components/common/ErrorState';
+import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { MediaImage } from '../../components/common/MediaImage';
-const STORY_DURATION_MS = 24 * 60 * 60 * 1000;
+import { ENDPOINTS } from '../../constants/endpoints';
+import { apiClient } from '../../services/api/apiClient';
+import { useAppStore } from '../../store';
+import { borderRadius } from '../../theme/borderRadius';
+import { colors } from '../../theme/colors';
+import { spacing } from '../../theme/spacing';
+import { typography } from '../../theme/typography';
+import { Moment, MomentFeedResponse, MyMoment } from '../../types/moments';
+import { formatRelativeTime } from '../../utils/dateUtils';
+import { logger } from '../../utils/logger';
 const MOMENTS_PAGE_SIZE = 20;
 
 const useMoments = () =>
@@ -91,7 +90,7 @@ const isExpired = (expiresAt: string) => Date.now() > new Date(expiresAt).getTim
 const StoryCircle: React.FC<{
   user: { id: string; name: string; avatar?: string };
   hasUnviewed: boolean;
-  isOwn: boolean;
+  isOwn?: boolean;
   isSelected: boolean;
   onPress: () => void;
 }> = ({ user, hasUnviewed, isOwn, isSelected, onPress }) => (
@@ -339,14 +338,8 @@ const MomentsScreen: React.FC = () => {
   const moments = Array.isArray(momentsQuery.data?.pages)
     ? momentsQuery.data.pages.flatMap((page) => page.moments ?? [])
     : [];
-  const {
-    isLoading,
-    isError,
-    refetch,
-    hasNextPage,
-    isFetchingNextPage,
-    fetchNextPage,
-  } = momentsQuery;
+  const { isLoading, isError, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } =
+    momentsQuery;
   const { data: myMoments = [], refetch: refetchMyMoments } = useMyMoments();
   const createMoment = useCreateMoment();
   const deleteMoment = useDeleteMoment();
@@ -551,7 +544,6 @@ const MomentsScreen: React.FC = () => {
     );
   }
 
-  const ownMoments = user ? groupedByUser.get(user.id) || [] : [];
   const otherUsers = userList.filter((u) => u.id !== user?.id);
 
   return (
@@ -604,7 +596,7 @@ const MomentsScreen: React.FC = () => {
                 <StoryCircle
                   user={{ id: user.id, name: user.fullName || 'You', avatar: user.avatarUrl }}
                   hasUnviewed={false}
-                  isOwn={true}
+                  isOwn
                   isSelected={selectedUserId === user.id}
                   onPress={() => setSelectedUserId(user.id)}
                 />
@@ -616,7 +608,6 @@ const MomentsScreen: React.FC = () => {
                   hasUnviewed={(groupedByUser.get(u.id) || []).some(
                     (m) => !isExpired(m.expiresAt) && m.userId !== user?.id,
                   )}
-                  isOwn={false}
                   isSelected={selectedUserId === u.id}
                   onPress={() => setSelectedUserId(u.id)}
                 />
@@ -625,20 +616,18 @@ const MomentsScreen: React.FC = () => {
                 <TouchableOpacity
                   style={styles.storyCircle}
                   onPress={() => {
-                    if (!isFetchingNextPage) void fetchNextPage();
+                    if (!isFetchingNextPage) fetchNextPage();
                   }}
                   disabled={isFetchingNextPage}
                   accessibilityRole="button"
-                  accessibilityLabel={isFetchingNextPage ? 'Loading more moments' : 'Load more moments'}
+                  accessibilityLabel={
+                    isFetchingNextPage ? 'Loading more moments' : 'Load more moments'
+                  }
                 >
                   <View style={[styles.storyRing, styles.loadMoreStoryRing]}>
-                    <Text style={styles.loadMoreStoryIcon}>
-                      {isFetchingNextPage ? '…' : '+'}
-                    </Text>
+                    <Text style={styles.loadMoreStoryIcon}>{isFetchingNextPage ? '…' : '+'}</Text>
                   </View>
-                  <Text style={styles.storyName}>
-                    {isFetchingNextPage ? 'Loading' : 'More'}
-                  </Text>
+                  <Text style={styles.storyName}>{isFetchingNextPage ? 'Loading' : 'More'}</Text>
                 </TouchableOpacity>
               )}
             </ScrollView>
@@ -799,7 +788,12 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   momentUserInfo: { flexDirection: 'row', alignItems: 'center', flex: 1 },
-  momentAvatarSmall: { width: 28, height: 28, borderRadius: borderRadius.full, marginRight: spacing.sm },
+  momentAvatarSmall: {
+    width: 28,
+    height: 28,
+    borderRadius: borderRadius.full,
+    marginRight: spacing.sm,
+  },
   momentUserName: { ...typography.caption, fontWeight: '600', color: colors.textPrimary },
   momentDeleteText: { ...typography.caption, color: colors.gray400 },
   momentDeleteConfirm: { color: colors.error },
