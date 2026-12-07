@@ -122,6 +122,18 @@ describe('AuthService password reset', () => {
     expect(emailService.sendPasswordResetEmail).not.toHaveBeenCalled();
   });
 
+  it('returns the same response for known and unknown emails without waiting on delivery', async () => {
+    userRepo.findOne.mockResolvedValue(null);
+    const unknownEmailResponse = await service.forgotPassword({ email: 'unknown@example.com' });
+
+    userRepo.findOne.mockResolvedValue(user);
+    emailService.sendPasswordResetEmail.mockReturnValue(new Promise(() => {}));
+    const knownEmailResponse = await service.forgotPassword({ email: user.email });
+
+    expect(knownEmailResponse).toEqual(unknownEmailResponse);
+    expect(knownEmailResponse).not.toHaveProperty('emailSent');
+  });
+
   it('accepts a pending unexpired token and consumes it before updating the password', async () => {
     const token = 'a'.repeat(64);
     const now = new Date();
@@ -134,8 +146,13 @@ describe('AuthService password reset', () => {
     };
     otpRepo.findOne.mockResolvedValue(otp);
     userRepo.findOne.mockResolvedValue(user);
+    sessionRepo.update.mockResolvedValue({ affected: 2 });
 
-    await service.resetPassword({ userId: user.id, token, newPassword: 'new-password-123' });
+    const result = await service.resetPassword({
+      userId: user.id,
+      token,
+      newPassword: 'Strong-pass-123!',
+    });
 
     const where = otpRepo.findOne.mock.calls[0][0].where;
     expect(where.code).toBe(createHash('sha256').update(token).digest('hex'));
@@ -153,6 +170,7 @@ describe('AuthService password reset', () => {
       { userId: user.id, isActive: true },
       { isActive: false },
     );
+    expect(result.sessionsRevoked).toBe(2);
   });
 
   it('rejects a token that is missing or expired', async () => {
@@ -162,7 +180,7 @@ describe('AuthService password reset', () => {
       service.resetPassword({
         userId: user.id,
         token: 'a'.repeat(64),
-        newPassword: 'new-password-123',
+        newPassword: 'Strong-pass-123!',
       }),
     ).rejects.toThrow('Invalid or expired reset token');
     expect(userRepo.update).not.toHaveBeenCalled();
@@ -180,7 +198,7 @@ describe('AuthService password reset', () => {
       service.resetPassword({
         userId: otherUserId,
         token,
-        newPassword: 'new-password-123',
+        newPassword: 'Strong-pass-123!',
       }),
     ).rejects.toThrow('Invalid or expired reset token');
 

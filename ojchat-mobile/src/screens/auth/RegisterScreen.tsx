@@ -25,7 +25,11 @@ import { borderRadius } from '../../theme/borderRadius';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
-import { getPasswordStrength } from '../../utils/validators';
+import {
+  getPasswordStrength,
+  isValidPassword,
+  PASSWORD_POLICY_MESSAGE,
+} from '../../utils/validators';
 
 interface RegisterScreenProps {
   navigation: any;
@@ -89,9 +93,7 @@ function validate(values: {
   }
   if (!values.gender) errors.gender = 'Select your gender';
   if (!values.password) errors.password = 'Password is required';
-  else if (values.password.length < 8) errors.password = 'At least 8 characters';
-  else if (!/[A-Z]/.test(values.password) || !/[0-9]/.test(values.password))
-    errors.password = 'Include 1 uppercase and 1 number';
+  else if (!isValidPassword(values.password)) errors.password = PASSWORD_POLICY_MESSAGE;
   if (!values.confirmPassword) errors.confirmPassword = 'Confirm your password';
   else if (values.password !== values.confirmPassword)
     errors.confirmPassword = 'Passwords do not match';
@@ -270,10 +272,11 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) =>
 
             <Input
               label="Password"
-              placeholder="Min 8 chars, 1 uppercase, 1 number"
+              placeholder="8-128 chars, uppercase, lowercase, number, symbol"
               value={password}
               onChangeText={(v) => updateField('password', v)}
               secureTextEntry
+              maxLength={128}
               error={errors.password}
               style={styles.inputField}
             />
@@ -307,6 +310,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) =>
               value={confirmPassword}
               onChangeText={(v) => updateField('confirmPassword', v)}
               secureTextEntry
+              maxLength={128}
               error={errors.confirmPassword}
               style={styles.inputField}
             />

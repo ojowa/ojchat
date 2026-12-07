@@ -17,6 +17,7 @@ import { authApi } from '../../services/api/authApi';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
+import { isValidPassword, PASSWORD_POLICY_MESSAGE } from '../../utils/validators';
 
 type Props = RootStackScreenProps<'ResetPassword'>;
 
@@ -26,8 +27,8 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async () => {
-    if (password.length < 8) {
-      Alert.alert('Password too short', 'Your password must be at least 8 characters.');
+    if (!isValidPassword(password)) {
+      Alert.alert('Invalid password', PASSWORD_POLICY_MESSAGE);
       return;
     }
     if (password !== confirmPassword) {
@@ -51,7 +52,8 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
     } catch (error: any) {
       Alert.alert(
         'Unable to reset password',
-        error.response?.data?.message ||
+        error.response?.data?.error?.message ||
+          error.response?.data?.message ||
           'This reset link may have expired or already been used. Request a new one and try again.',
       );
     } finally {
@@ -68,13 +70,14 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
         <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
           <View>
             <Text style={styles.title}>Create a New Password</Text>
-            <Text style={styles.subtitle}>Choose a password with at least 8 characters.</Text>
+            <Text style={styles.subtitle}>{PASSWORD_POLICY_MESSAGE}</Text>
             <Input
               label="New password"
               placeholder="Enter new password"
               value={password}
               onChangeText={setPassword}
               secureTextEntry
+              maxLength={128}
               textContentType="password"
               autoComplete="password"
               returnKeyType="next"
@@ -85,6 +88,7 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
               value={confirmPassword}
               onChangeText={setConfirmPassword}
               secureTextEntry
+              maxLength={128}
               textContentType="password"
               autoComplete="password"
               returnKeyType="done"

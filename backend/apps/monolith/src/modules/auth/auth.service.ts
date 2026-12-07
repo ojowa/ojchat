@@ -4,6 +4,7 @@ import {
   UnauthorizedException,
   BadRequestException,
   NotFoundException,
+  Logger,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, LessThan, MoreThan, Raw, Repository } from 'typeorm';
@@ -23,10 +24,12 @@ import {
 } from '@app/common/entities';
 import { v4 as uuid } from 'uuid';
 import { EmailService } from './email.service';
+import { isValidPassword, PASSWORD_POLICY_MESSAGE } from './password-policy';
 
 const PASSWORD_RESET_COOLDOWN_MS = 2 * 60 * 1000;
 const PASSWORD_RESET_WINDOW_MS = 60 * 60 * 1000;
 const PASSWORD_RESET_MAX_REQUESTS_PER_WINDOW = 5;
+const FORGOT_PASSWORD_MIN_RESPONSE_MS = 300;
 
 // OTP codes are 6-digit, low-entropy values, so storing them raw means anyone
 // who reads the table (or a DB backup) can replay a still-valid code. They are
@@ -45,6 +48,8 @@ function hashOtpCode(code: string): string {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     @InjectRepository(User) private userRepo: Repository<User>,
     @InjectRepository(Session) private sessionRepo: Repository<Session>,
@@ -70,6 +75,7 @@ export class AuthService {
     } = data;
     if (!email || !password || !fullName || !dateOfBirth || !gender)
       throw new BadRequestException('Missing required fields');
+    if (!isValidPassword(password)) throw new BadRequestException(PASSWORD_POLICY_MESSAGE);
     const existing = await this.userRepo.findOne({
       where: [{ email }, ...(phone ? [{ phone }] : [])],
     });
@@ -286,6 +292,7 @@ export class AuthService {
   }
 
   async forgotPassword(data: any) {
+    const responseStartedAt = Date.now();
     const { email } = data;
     const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
     if (normalizedEmail) {
@@ -347,8 +354,18 @@ export class AuthService {
       });
 
       if (resetRequest) {
-        await this.emailService.sendPasswordResetEmail(resetRequest);
+        void this.emailService.sendPasswordResetEmail(resetRequest).catch((error: unknown) => {
+          this.logger.error(
+            `Unexpected password reset email failure: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        });
       }
+    }
+    const remainingDelay = FORGOT_PASSWORD_MIN_RESPONSE_MS - (Date.now() - responseStartedAt);
+    if (remainingDelay > 0) {
+      await new Promise((resolve) => setTimeout(resolve, remainingDelay));
     }
     return {
       message: 'If an account exists with this email, password reset instructions will be sent.',
@@ -359,8 +376,7 @@ export class AuthService {
     const { userId, token, newPassword } = data;
     if (!userId || !token || !newPassword)
       throw new BadRequestException('Missing required fields');
-    if (newPassword.length < 8)
-      throw new BadRequestException('Password must be at least 8 characters');
+    if (!isValidPassword(newPassword)) throw new BadRequestException(PASSWORD_POLICY_MESSAGE);
     const tokenHash = createHash('sha256').update(token).digest('hex');
     const now = new Date();
     const otp = await this.otpRepo.findOne({
@@ -389,11 +405,16 @@ export class AuthService {
     if (!claimed.affected) throw new BadRequestException('Invalid or expired reset token');
     const passwordHash = await bcrypt.hash(newPassword, 12);
     await this.userRepo.update(otp.userId, { passwordHash });
-    await this.sessionRepo.update({ userId: otp.userId, isActive: true }, { isActive: false });
+    const sessionRevocation = await this.sessionRepo.update(
+      { userId: otp.userId, isActive: true },
+      { isActive: false },
+    );
     this.eventEmitter.emit('user.password_changed', { userId: otp.userId });
     return {
       passwordReset: true,
-      sessionsRevoked: 3,
+      ...(sessionRevocation.affected !== undefined
+        ? { sessionsRevoked: sessionRevocation.affected }
+        : {}),
       message: 'Password updated. All sessions have been revoked.',
     };
   }
@@ -401,8 +422,7 @@ export class AuthService {
   async changePassword(userId: string, data: any) {
     const { currentPassword, newPassword } = data;
     if (!currentPassword || !newPassword) throw new BadRequestException('Missing required fields');
-    if (newPassword.length < 8)
-      throw new BadRequestException('Password must be at least 8 characters');
+    if (!isValidPassword(newPassword)) throw new BadRequestException(PASSWORD_POLICY_MESSAGE);
     const user = await this.userRepo.findOne({ where: { id: userId } });
     if (!user) throw new NotFoundException('User not found');
     const valid = await bcrypt.compare(currentPassword, user.passwordHash);

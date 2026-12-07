@@ -10,8 +10,13 @@ export function isValidPhone(phone: string): boolean {
   return /^\+?[1-9]\d{6,14}$/.test(phone);
 }
 
+export const PASSWORD_POLICY_MESSAGE =
+  'Password must be 8-128 characters and include an uppercase letter, a lowercase letter, a number, and a symbol.';
+
+const PASSWORD_COMPLEXITY_REGEX = /^(?=.*[A-Z])(?=.*[a-z])(?=.*\d)(?=.*[^A-Za-z0-9\s])/;
+
 export function isValidPassword(password: string): boolean {
-  return password.length >= 8;
+  return password.length >= 8 && password.length <= 128 && PASSWORD_COMPLEXITY_REGEX.test(password);
 }
 
 export function isValidOTP(otp: string): boolean {
