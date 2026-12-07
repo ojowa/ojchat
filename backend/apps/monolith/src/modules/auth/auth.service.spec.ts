@@ -1,10 +1,10 @@
-import { createHash } from 'crypto';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { JwtService } from '@nestjs/jwt';
 import { Repository } from 'typeorm';
 import { BiometricCredential, OtpCode, Session, User } from '@app/common/entities';
 import { AuthService } from './auth.service';
 import { EmailService } from './email.service';
+import { PASSWORD_POLICY_MESSAGE } from './password-policy';
 
 describe('AuthService password reset', () => {
   const user = {
@@ -24,7 +24,9 @@ describe('AuthService password reset', () => {
   let userRepo: RepoMock;
   let sessionRepo: RepoMock;
   let otpRepo: RepoMock;
-  let emailService: { sendPasswordResetEmail: jest.Mock; sendOtpEmail: jest.Mock };
+  let emailService: { sendOtpEmail: jest.Mock };
+  let jwtService: { sign: jest.Mock; signAsync: jest.Mock; verify: jest.Mock };
+  let eventEmitter: { emit: jest.Mock };
   let service: AuthService;
 
   beforeEach(() => {
@@ -61,34 +63,47 @@ describe('AuthService password reset', () => {
       update: jest.fn().mockResolvedValue({ affected: 1 }),
     };
     emailService = {
-      sendPasswordResetEmail: jest.fn().mockResolvedValue(true),
       sendOtpEmail: jest.fn().mockResolvedValue(true),
     };
+    jwtService = {
+      sign: jest.fn().mockReturnValue('reset.jwt'),
+      signAsync: jest.fn().mockResolvedValue('session.jwt'),
+      verify: jest.fn(),
+    };
+    eventEmitter = { emit: jest.fn() };
     service = new AuthService(
       userRepo as unknown as Repository<User>,
       sessionRepo as unknown as Repository<Session>,
       otpRepo as unknown as Repository<OtpCode>,
       {} as Repository<BiometricCredential>,
-      {} as JwtService,
-      { emit: jest.fn() } as unknown as EventEmitter2,
+      jwtService as unknown as JwtService,
+      eventEmitter as unknown as EventEmitter2,
       emailService as unknown as EmailService,
     );
   });
 
-  it('stores only a hash and emails the generated reset token', async () => {
+  it('stores only a keyed hash of the OTP and emails the raw 6-digit code', async () => {
     userRepo.findOne.mockResolvedValue(user);
 
     await service.forgotPassword({ email: ` ${user.email.toUpperCase()} ` });
 
     const stored = otpRepo.create.mock.calls[0][0];
-    const token = emailService.sendPasswordResetEmail.mock.calls[0][0].token;
-    expect(token).toMatch(/^[a-f0-9]{64}$/);
-    expect(stored.code).toBe(createHash('sha256').update(token).digest('hex'));
-    expect(stored.code).not.toBe(token);
-    expect(emailService.sendPasswordResetEmail).toHaveBeenCalledWith({
-      to: user.email,
+    const code: string = emailService.sendOtpEmail.mock.calls[0][0].code;
+    expect(code).toMatch(/^\d{6}$/);
+    expect(stored.code).toMatch(/^[a-f0-9]{64}$/);
+    expect(stored.code).not.toBe(code);
+    expect(stored).toMatchObject({
       userId: user.id,
-      token,
+      email: user.email,
+      purpose: 'password_reset',
+      attempts: 0,
+      maxAttempts: 3,
+    });
+    expect(stored.expiresAt.getTime()).toBeGreaterThanOrEqual(Date.now() + 9 * 60 * 1000);
+    expect(emailService.sendOtpEmail).toHaveBeenCalledWith({
+      to: user.email,
+      code,
+      purpose: 'password_reset',
     });
     expect(userRepo.findOne).toHaveBeenCalledWith({
       where: { email: expect.anything() },
@@ -100,7 +115,7 @@ describe('AuthService password reset', () => {
     );
   });
 
-  it('does not send another reset during the email cooldown', async () => {
+  it('does not send another code during the resend cooldown', async () => {
     userRepo.findOne.mockResolvedValue(user);
     otpRepo.findOne.mockResolvedValue({ id: 'recent-reset' });
 
@@ -108,7 +123,7 @@ describe('AuthService password reset', () => {
 
     expect(otpRepo.create).not.toHaveBeenCalled();
     expect(otpRepo.save).not.toHaveBeenCalled();
-    expect(emailService.sendPasswordResetEmail).not.toHaveBeenCalled();
+    expect(emailService.sendOtpEmail).not.toHaveBeenCalled();
   });
 
   it('enforces the rolling per-email request limit', async () => {
@@ -119,7 +134,7 @@ describe('AuthService password reset', () => {
 
     expect(otpRepo.create).not.toHaveBeenCalled();
     expect(otpRepo.save).not.toHaveBeenCalled();
-    expect(emailService.sendPasswordResetEmail).not.toHaveBeenCalled();
+    expect(emailService.sendOtpEmail).not.toHaveBeenCalled();
   });
 
   it('returns the same response for known and unknown emails without waiting on delivery', async () => {
@@ -127,42 +142,61 @@ describe('AuthService password reset', () => {
     const unknownEmailResponse = await service.forgotPassword({ email: 'unknown@example.com' });
 
     userRepo.findOne.mockResolvedValue(user);
-    emailService.sendPasswordResetEmail.mockReturnValue(new Promise(() => {}));
+    emailService.sendOtpEmail.mockReturnValue(new Promise(() => {}));
     const knownEmailResponse = await service.forgotPassword({ email: user.email });
 
     expect(knownEmailResponse).toEqual(unknownEmailResponse);
+    expect(knownEmailResponse.message).toContain('reset code');
     expect(knownEmailResponse).not.toHaveProperty('emailSent');
   });
 
-  it('accepts a pending unexpired token and consumes it before updating the password', async () => {
-    const token = 'a'.repeat(64);
-    const now = new Date();
-    const otp = {
+  it('exchanges a verified password_reset code for a short-lived reset token, not session tokens', async () => {
+    userRepo.findOne.mockResolvedValue(user);
+    await service.forgotPassword({ email: user.email });
+    const stored = otpRepo.create.mock.calls[0][0];
+    const code: string = emailService.sendOtpEmail.mock.calls[0][0].code;
+    otpRepo.findOne.mockResolvedValue({
       id: 'otp-1',
       userId: user.id,
+      code: stored.code,
+      purpose: 'password_reset',
       attempts: 0,
-      maxAttempts: 1,
-      expiresAt: new Date(now.getTime() + 60_000),
-    };
-    otpRepo.findOne.mockResolvedValue(otp);
+      maxAttempts: 3,
+      expiresAt: new Date(Date.now() + 60_000),
+      verifiedAt: null,
+    });
+
+    const result = await service.verifyOtp({
+      identifier: user.email,
+      code,
+      purpose: 'password_reset',
+    });
+
+    expect(result).toEqual({
+      verified: true,
+      purpose: 'password_reset',
+      userId: user.id,
+      resetToken: 'reset.jwt',
+    });
+    expect(jwtService.sign).toHaveBeenCalledWith(
+      { sub: user.id, purpose: 'password_reset' },
+      { expiresIn: '10m', secret: expect.any(String) },
+    );
+    expect(jwtService.signAsync).not.toHaveBeenCalled();
+    expect(otpRepo.update).toHaveBeenCalledWith('otp-1', { verifiedAt: expect.any(Date) });
+  });
+
+  it('accepts a verified reset token and revokes sessions before returning', async () => {
+    jwtService.verify.mockReturnValue({ sub: user.id, purpose: 'password_reset' });
     userRepo.findOne.mockResolvedValue(user);
     sessionRepo.update.mockResolvedValue({ affected: 2 });
 
     const result = await service.resetPassword({
-      userId: user.id,
-      token,
+      resetToken: 'reset.jwt',
       newPassword: 'Strong-pass-123!',
     });
 
-    const where = otpRepo.findOne.mock.calls[0][0].where;
-    expect(where.code).toBe(createHash('sha256').update(token).digest('hex'));
-    expect(where.userId).toBe(user.id);
-    expect(where.verifiedAt).toBeDefined();
-    expect(where.expiresAt).toBeDefined();
-    expect(otpRepo.update).toHaveBeenCalledWith(
-      expect.objectContaining({ id: otp.id, userId: user.id }),
-      expect.objectContaining({ verifiedAt: expect.any(Date), attempts: 1 }),
-    );
+    expect(jwtService.verify).toHaveBeenCalledWith('reset.jwt', { secret: expect.any(String) });
     expect(userRepo.update).toHaveBeenCalledWith(user.id, {
       passwordHash: expect.any(String),
     });
@@ -170,40 +204,40 @@ describe('AuthService password reset', () => {
       { userId: user.id, isActive: true },
       { isActive: false },
     );
+    expect(eventEmitter.emit).toHaveBeenCalledWith('user.password_changed', {
+      userId: user.id,
+    });
+    expect(result.passwordReset).toBe(true);
     expect(result.sessionsRevoked).toBe(2);
   });
 
-  it('rejects a token that is missing or expired', async () => {
-    otpRepo.findOne.mockResolvedValue(null);
+  it('rejects a token issued for a different purpose', async () => {
+    jwtService.verify.mockReturnValue({ sub: user.id, purpose: '2fa_verify' });
 
     await expect(
-      service.resetPassword({
-        userId: user.id,
-        token: 'a'.repeat(64),
-        newPassword: 'Strong-pass-123!',
-      }),
-    ).rejects.toThrow('Invalid or expired reset token');
+      service.resetPassword({ resetToken: 'some.jwt', newPassword: 'Strong-pass-123!' }),
+    ).rejects.toThrow('Invalid or expired reset code');
+    expect(userRepo.findOne).not.toHaveBeenCalled();
     expect(userRepo.update).not.toHaveBeenCalled();
-    expect(otpRepo.update).not.toHaveBeenCalled();
   });
 
-  it('does not resolve a reset token for a different user', async () => {
-    const otherUserId = '00000000-0000-4000-8000-000000000002';
-    const token = 'a'.repeat(64);
-    otpRepo.findOne.mockImplementation(({ where }) =>
-      Promise.resolve(where.userId === user.id ? { userId: user.id } : null),
-    );
+  it('rejects an expired or malformed token', async () => {
+    jwtService.verify.mockImplementation(() => {
+      throw new Error('jwt expired');
+    });
 
     await expect(
-      service.resetPassword({
-        userId: otherUserId,
-        token,
-        newPassword: 'Strong-pass-123!',
-      }),
-    ).rejects.toThrow('Invalid or expired reset token');
+      service.resetPassword({ resetToken: 'expired.jwt', newPassword: 'Strong-pass-123!' }),
+    ).rejects.toThrow('Invalid or expired reset code');
+    expect(userRepo.update).not.toHaveBeenCalled();
+    expect(sessionRepo.update).not.toHaveBeenCalled();
+  });
 
-    expect(otpRepo.findOne.mock.calls[0][0].where.userId).toBe(otherUserId);
-    expect(userRepo.findOne).not.toHaveBeenCalled();
+  it('rejects a weak new password before consuming the token', async () => {
+    await expect(
+      service.resetPassword({ resetToken: 'reset.jwt', newPassword: 'short' }),
+    ).rejects.toThrow(PASSWORD_POLICY_MESSAGE);
+    expect(jwtService.verify).not.toHaveBeenCalled();
     expect(userRepo.update).not.toHaveBeenCalled();
   });
 });
@@ -220,7 +254,7 @@ describe('AuthService OTP storage', () => {
   };
   let userRepo: RepoMock;
   let otpRepo: RepoMock;
-  let emailService: { sendOtpEmail: jest.Mock; sendPasswordResetEmail: jest.Mock };
+  let emailService: { sendOtpEmail: jest.Mock };
   let service: AuthService;
 
   const pendingOtp = (code: string) => ({
@@ -252,7 +286,6 @@ describe('AuthService OTP storage', () => {
     };
     emailService = {
       sendOtpEmail: jest.fn().mockResolvedValue(true),
-      sendPasswordResetEmail: jest.fn().mockResolvedValue(true),
     };
     service = new AuthService(
       userRepo as unknown as Repository<User>,

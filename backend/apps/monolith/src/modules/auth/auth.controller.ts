@@ -96,13 +96,13 @@ export class AuthController {
 
   @Post('password/forgot')
   @Throttle({ default: { limit: 3, ttl: 15 * 60 * 1000 } })
-  @ApiOperation({ summary: 'Request password reset' })
+  @ApiOperation({ summary: 'Request a password reset OTP (sent by email)' })
   forgotPassword(@Body() body: PasswordForgotDto) {
     return this.authService.forgotPassword(body);
   }
 
   @Post('password/reset')
-  @ApiOperation({ summary: 'Reset password with token' })
+  @ApiOperation({ summary: 'Reset password with a verified reset OTP token' })
   resetPassword(@Body() body: PasswordResetDto) {
     return this.authService.resetPassword(body);
   }

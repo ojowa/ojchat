@@ -849,7 +849,10 @@ curl -X DELETE https://api.ojchat.app/v1/auth/biometric/bio_xyz789 \
 
 ### 4.12 Forgot Password
 
-Sends a password reset link to the user's email.
+Sends a 6-digit password reset code to the user's email. The mobile app then
+collects the code on a dedicated screen and exchanges it (via `otp/verify` with
+purpose `password_reset`) for a short-lived reset token, which `password/reset`
+consumes to set the new password. No reset link is emailed anymore.
 
 ```
 POST /v1/auth/password/forgot
@@ -871,8 +874,7 @@ POST /v1/auth/password/forgot
 {
   "success": true,
   "data": {
-    "message": "If an account exists with this email, a reset link has been sent.",
-    "email_sent": true
+    "message": "If an account exists with this email, a password reset code will be sent."
   }
 }
 ```
@@ -891,7 +893,10 @@ curl -X POST https://api.ojchat.app/v1/auth/password/forgot \
 
 ### 4.13 Reset Password
 
-Resets the user's password using a valid reset token.
+Resets the user's password using a short-lived reset token obtained by first
+verifying a `password_reset` OTP via `POST /v1/auth/otp/verify` (purpose
+`password_reset`). The token is signed by the server and is valid for 10
+minutes.
 
 ```
 POST /v1/auth/password/reset
@@ -903,7 +908,7 @@ POST /v1/auth/password/reset
 
 ```json
 {
-  "token": "reset-token-from-email",
+  "resetToken": "<short-lived JWT from otp/verify>",
   "new_password": "NewSecureP@ss456"
 }
 ```
@@ -925,7 +930,7 @@ POST /v1/auth/password/reset
 
 | Status | Code | Scenario |
 |---|---|---|
-| 400 | `AUTH_070` | Invalid or expired reset token |
+| 400 | `AUTH_070` | Invalid or expired reset code |
 | 400 | `AUTH_071` | New password does not meet requirements |
 
 **Curl Example:**
@@ -934,7 +939,7 @@ POST /v1/auth/password/reset
 curl -X POST https://api.ojchat.app/v1/auth/password/reset \
   -H "Content-Type: application/json" \
   -d '{
-    "token": "reset-token-from-email",
+    "resetToken": "eyJ...",
     "new_password": "NewSecureP@ss456"
   }'
 ```

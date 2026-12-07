@@ -1,4 +1,4 @@
-import { IsString, IsUUID, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
 import {
   PASSWORD_COMPLEXITY_REGEX,
   PASSWORD_MAX_LENGTH,
@@ -7,8 +7,8 @@ import {
 } from '../password-policy';
 
 export class PasswordResetDto {
-  @IsUUID() userId: string;
-  @IsString() @Length(64, 64) @Matches(/^[a-f0-9]{64}$/) token: string;
+  /** Short-lived JWT issued by POST /auth/otp/verify for purpose `password_reset`. */
+  @IsString() @Length(20, 4096) resetToken: string;
   @IsString()
   @MinLength(PASSWORD_MIN_LENGTH)
   @MaxLength(PASSWORD_MAX_LENGTH)

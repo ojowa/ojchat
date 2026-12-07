@@ -13,7 +13,7 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import * as bcrypt from 'bcryptjs';
 import * as speakeasy from 'speakeasy';
 import * as QRCode from 'qrcode';
-import { createHash, createHmac, randomBytes } from 'crypto';
+import { createHmac, randomBytes } from 'crypto';
 import {
   User,
   UserRole,
@@ -29,6 +29,8 @@ import { isValidPassword, PASSWORD_POLICY_MESSAGE } from './password-policy';
 const PASSWORD_RESET_COOLDOWN_MS = 2 * 60 * 1000;
 const PASSWORD_RESET_WINDOW_MS = 60 * 60 * 1000;
 const PASSWORD_RESET_MAX_REQUESTS_PER_WINDOW = 5;
+const PASSWORD_RESET_OTP_TTL_MS = 10 * 60 * 1000;
+const PASSWORD_RESET_TOKEN_TTL = '10m';
 const FORGOT_PASSWORD_MIN_RESPONSE_MS = 300;
 
 // OTP codes are 6-digit, low-entropy values, so storing them raw means anyone
@@ -277,6 +279,15 @@ export class AuthService {
       } else if (purpose === 'phone_verify') {
         await this.userRepo.update(user.id, { phoneVerified: true });
         this.eventEmitter.emit('user.phone_verified', { userId: user.id, phone: user.phone });
+      } else if (purpose === 'password_reset') {
+        // The caller is not authenticated yet and still has to choose a new
+        // password, so hand back a short-lived, purpose-scoped credential
+        // instead of session tokens (mirrors the 2fa_verify temp token).
+        const resetToken = this.jwtService.sign(
+          { sub: user.id, purpose: 'password_reset' },
+          { expiresIn: PASSWORD_RESET_TOKEN_TTL, secret: process.env.JWT_SECRET || '' },
+        );
+        return { verified: true, purpose, userId: user.id, resetToken };
       }
       const tokens = await this.generateTokens(user);
       const fresh = await this.userRepo.findOne({ where: { id: user.id } });
@@ -288,6 +299,9 @@ export class AuthService {
         tokens: { ...tokens, expiresIn: 900 },
       };
     }
+    // A password_reset code without a linked account cannot be redeemed for
+    // a reset token — fail loudly instead of returning a token-less success.
+    if (purpose === 'password_reset') throw new BadRequestException('No pending OTP found');
     return { verified: true, purpose };
   }
 
@@ -338,29 +352,37 @@ export class AuthService {
           { userId: user.id, purpose: 'password_reset', verifiedAt: IsNull() },
           { verifiedAt: now },
         );
-        const token = randomBytes(32).toString('hex');
-        const tokenHash = createHash('sha256').update(token).digest('hex');
+        // 6-digit OTP, same shape as every other code in the system: the
+        // mobile app enters it on a dedicated screen and exchanges it for a
+        // short-lived reset token instead of following an emailed link.
+        const code = Math.floor(100000 + Math.random() * 900000).toString();
         const otp = otpRepo.create({
           userId: user.id,
           email: user.email,
-          code: tokenHash,
+          code: hashOtpCode(code),
           purpose: 'password_reset',
-          expiresAt: new Date(now.getTime() + 15 * 60 * 1000),
+          expiresAt: new Date(now.getTime() + PASSWORD_RESET_OTP_TTL_MS),
           attempts: 0,
-          maxAttempts: 1,
+          maxAttempts: 3,
         });
         await otpRepo.save(otp);
-        return { to: user.email, userId: user.id, token };
+        return { to: user.email, userId: user.id, code };
       });
 
       if (resetRequest) {
-        void this.emailService.sendPasswordResetEmail(resetRequest).catch((error: unknown) => {
-          this.logger.error(
-            `Unexpected password reset email failure: ${
-              error instanceof Error ? error.message : String(error)
-            }`,
-          );
-        });
+        void this.emailService
+          .sendOtpEmail({
+            to: resetRequest.to,
+            code: resetRequest.code,
+            purpose: 'password_reset',
+          })
+          .catch((error: unknown) => {
+            this.logger.error(
+              `Unexpected password reset OTP email failure: ${
+                error instanceof Error ? error.message : String(error)
+              }`,
+            );
+          });
       }
     }
     const remainingDelay = FORGOT_PASSWORD_MIN_RESPONSE_MS - (Date.now() - responseStartedAt);
@@ -368,48 +390,34 @@ export class AuthService {
       await new Promise((resolve) => setTimeout(resolve, remainingDelay));
     }
     return {
-      message: 'If an account exists with this email, password reset instructions will be sent.',
+      message: 'If an account exists with this email, a password reset code will be sent.',
     };
   }
 
   async resetPassword(data: any) {
-    const { userId, token, newPassword } = data;
-    if (!userId || !token || !newPassword)
-      throw new BadRequestException('Missing required fields');
+    const { resetToken, newPassword } = data;
+    if (!resetToken || !newPassword) throw new BadRequestException('Missing required fields');
     if (!isValidPassword(newPassword)) throw new BadRequestException(PASSWORD_POLICY_MESSAGE);
-    const tokenHash = createHash('sha256').update(token).digest('hex');
-    const now = new Date();
-    const otp = await this.otpRepo.findOne({
-      where: {
-        code: tokenHash,
-        userId,
-        purpose: 'password_reset',
-        verifiedAt: IsNull(),
-        expiresAt: MoreThan(now),
-        attempts: LessThan(1),
-      },
-    });
-    if (!otp || !otp.userId) throw new BadRequestException('Invalid or expired reset token');
-    const user = await this.userRepo.findOne({ where: { id: otp.userId } });
-    if (!user) throw new BadRequestException('Invalid or expired reset token');
-    const claimed = await this.otpRepo.update(
-      {
-        id: otp.id,
-        userId,
-        verifiedAt: IsNull(),
-        expiresAt: MoreThan(now),
-        attempts: LessThan(otp.maxAttempts),
-      },
-      { verifiedAt: now, attempts: otp.attempts + 1 },
-    );
-    if (!claimed.affected) throw new BadRequestException('Invalid or expired reset token');
+    // The reset token is the proof that verifyOtp() already consumed a valid
+    // password_reset code for this user; it is short-lived and purpose-scoped,
+    // so possession of it is equivalent to possession of the code.
+    let payload: any;
+    try {
+      payload = this.jwtService.verify(resetToken, { secret: process.env.JWT_SECRET || '' });
+    } catch {
+      throw new BadRequestException('Invalid or expired reset code');
+    }
+    if (payload?.purpose !== 'password_reset' || !payload.sub)
+      throw new BadRequestException('Invalid or expired reset code');
+    const user = await this.userRepo.findOne({ where: { id: payload.sub } });
+    if (!user) throw new BadRequestException('Invalid or expired reset code');
     const passwordHash = await bcrypt.hash(newPassword, 12);
-    await this.userRepo.update(otp.userId, { passwordHash });
+    await this.userRepo.update(user.id, { passwordHash });
     const sessionRevocation = await this.sessionRepo.update(
-      { userId: otp.userId, isActive: true },
+      { userId: user.id, isActive: true },
       { isActive: false },
     );
-    this.eventEmitter.emit('user.password_changed', { userId: otp.userId });
+    this.eventEmitter.emit('user.password_changed', { userId: user.id });
     return {
       passwordReset: true,
       ...(sessionRevocation.affected !== undefined

@@ -7,12 +7,6 @@ export interface SendOtpEmailInput {
   purpose: string;
 }
 
-export interface SendPasswordResetEmailInput {
-  to: string;
-  userId: string;
-  token: string;
-}
-
 /**
  * Thin wrapper around the Resend email API.
  *
@@ -58,38 +52,6 @@ export class EmailService {
     }
   }
 
-  async sendPasswordResetEmail(input: SendPasswordResetEmailInput): Promise<boolean> {
-    if (!this.resend) return false;
-    try {
-      const resetUrl = `ojchat://reset-password/${encodeURIComponent(input.userId)}/${encodeURIComponent(input.token)}`;
-      const { data, error } = await this.resend.emails.send({
-        from: this.fromAddress,
-        to: [input.to],
-        subject: 'Reset your OJChat password',
-        html: `
-          <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:#f6f7f9;padding:32px 16px;">
-            <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:16px;padding:32px;border:1px solid #e5e7eb;">
-              <h1 style="margin:0 0 8px;font-size:20px;color:#111827;">Reset your password</h1>
-              <p style="margin:0 0 24px;font-size:14px;color:#6b7280;">Use the button below to choose a new password. This link expires in 15 minutes and can only be used once.</p>
-              <a href="${resetUrl}" style="display:inline-block;background:#e94057;color:#ffffff;text-decoration:none;border-radius:8px;padding:12px 20px;font-weight:600;">Reset password</a>
-              <p style="margin:24px 0 0;font-size:12px;color:#9ca3af;">If you didn't request this email, you can safely ignore it.</p>
-            </div>
-          </div>`,
-      });
-      if (error) {
-        this.logger.error(`Resend error sending password reset to ${input.to}: ${error.message}`);
-        return false;
-      }
-      this.logger.log(`Password reset email sent to ${input.to} (id ${data?.id})`);
-      return true;
-    } catch (err) {
-      this.logger.error(
-        `Failed to send password reset email to ${input.to}: ${err instanceof Error ? err.message : err}`,
-      );
-      return false;
-    }
-  }
-
   private subjectFor(purpose: string): string {
     switch (purpose) {
       case 'registration':
@@ -113,7 +75,9 @@ export class EmailService {
     const hint =
       purpose === 'registration'
         ? 'Enter this code in the app to verify your account. It expires in 5 minutes.'
-        : 'Enter this code in the app. It expires in 5 minutes.';
+        : purpose === 'password_reset'
+          ? 'Enter this code in the app to choose a new password. It expires in 10 minutes.'
+          : 'Enter this code in the app. It expires in 5 minutes.';
     return `
       <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;background:#f6f7f9;padding:32px 16px;">
         <div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:16px;padding:32px;border:1px solid #e5e7eb;">

@@ -8,6 +8,8 @@ import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { OTPVerificationScreen } from '../screens/auth/OTPVerificationScreen';
 import { TwoFactorVerifyScreen } from '../screens/auth/TwoFactorVerifyScreen';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
+import { ResetPasswordOtpScreen } from '../screens/auth/ResetPasswordOtpScreen';
+import { NewPasswordScreen } from '../screens/auth/NewPasswordScreen';
 import type { AuthStackParamList } from './types';
 
 const Stack = createNativeStackNavigator<AuthStackParamList>();
@@ -22,5 +24,7 @@ export const AuthNavigator: React.FC = () => (
     <Stack.Screen name="OTPVerification" component={OTPVerificationScreen} />
     <Stack.Screen name="TwoFactorVerify" component={TwoFactorVerifyScreen} />
     <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} />
+    <Stack.Screen name="ResetPasswordOtp" component={ResetPasswordOtpScreen} />
+    <Stack.Screen name="NewPassword" component={NewPasswordScreen} />
   </Stack.Navigator>
 );

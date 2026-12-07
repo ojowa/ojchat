@@ -50,10 +50,9 @@ export const authApi = {
     return response.data;
   },
 
-  async resetPassword(userId: string, token: string, newPassword: string) {
+  async resetPassword(resetToken: string, newPassword: string) {
     const response = await apiClient.post(ENDPOINTS.AUTH.RESET_PASSWORD, {
-      userId,
-      token,
+      resetToken,
       newPassword,
     });
     return response.data;

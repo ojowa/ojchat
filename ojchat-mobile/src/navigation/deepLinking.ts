@@ -21,7 +21,6 @@ export const linking: LinkingOptions<RootStackParamList> = {
   prefixes: ['ojchat://', 'https://ojchat.app'],
   config: {
     screens: {
-      ResetPassword: 'reset-password/:userId/:token',
       Conversation: 'chat/:conversationId',
       UserProfile: 'user/:userId',
       LikesYou: 'likes',
@@ -46,7 +45,6 @@ export interface ResolvedRoute {
 const ROOT_SCREENS = new Set<string>([
   'Auth',
   'Main',
-  'ResetPassword',
   'Conversation',
   'EditProfile',
   'InterestSelector',

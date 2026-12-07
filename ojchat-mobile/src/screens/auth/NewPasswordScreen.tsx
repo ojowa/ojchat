@@ -9,19 +9,21 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 import { Button } from '../../components/common/Button';
 import { Input } from '../../components/common/Input';
-import type { RootStackScreenProps } from '../../navigation/types';
+import type { AuthStackParamList } from '../../navigation/types';
 import { authApi } from '../../services/api/authApi';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import { isValidPassword, PASSWORD_POLICY_MESSAGE } from '../../utils/validators';
 
-type Props = RootStackScreenProps<'ResetPassword'>;
+type Props = NativeStackScreenProps<AuthStackParamList, 'NewPassword'>;
 
-export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
+export const NewPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
+  const { resetToken } = route.params;
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -38,15 +40,11 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
 
     setLoading(true);
     try {
-      await authApi.resetPassword(route.params.userId, route.params.token, password);
+      await authApi.resetPassword(resetToken, password);
       Alert.alert('Password updated', 'You can now sign in with your new password.', [
         {
           text: 'Go to Login',
-          onPress: () =>
-            navigation.reset({
-              index: 0,
-              routes: [{ name: 'Auth', params: { screen: 'Login' } }],
-            }),
+          onPress: () => navigation.reset({ index: 0, routes: [{ name: 'Login' }] }),
         },
       ]);
     } catch (error: any) {
@@ -54,7 +52,7 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
         'Unable to reset password',
         error.response?.data?.error?.message ||
           error.response?.data?.message ||
-          'This reset link may have expired or already been used. Request a new one and try again.',
+          'This reset code may have expired. Request a new one and try again.',
       );
     } finally {
       setLoading(false);
@@ -95,6 +93,11 @@ export const ResetPasswordScreen: React.FC<Props> = ({ navigation, route }) => {
               onSubmitEditing={handleSubmit}
             />
             <Button title="Update Password" onPress={handleSubmit} loading={loading} />
+            <Button
+              title="Back to Login"
+              variant="ghost"
+              onPress={() => navigation.navigate('Login')}
+            />
           </View>
         </ScrollView>
       </KeyboardAvoidingView>

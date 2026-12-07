@@ -5,7 +5,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 export type RootStackParamList = {
   Auth: NavigatorScreenParams<AuthStackParamList> | undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
-  ResetPassword: { userId: string; token: string };
   Conversation: {
     conversationId?: string;
     /** Absent for deep links that only know the conversation id. */
@@ -83,6 +82,10 @@ export type AuthStackParamList = {
   OTPVerification: undefined;
   TwoFactorVerify: undefined;
   ForgotPassword: undefined;
+  /** Step 1 of password reset: enter the 6-digit code from the email. */
+  ResetPasswordOtp: { email: string };
+  /** Step 2 of password reset: choose the new password (token from step 1). */
+  NewPassword: { resetToken: string };
 };
 
 export type MainTabParamList = {
