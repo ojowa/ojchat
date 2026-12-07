@@ -8,6 +8,7 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
+import { NotificationManager } from '../../notifications/NotificationManager';
 
 interface OTPScreenProps {
   route: any;
@@ -41,10 +42,14 @@ export const OTPVerificationScreen: React.FC<OTPScreenProps> = ({ route, navigat
       const res: any = await authApi.verifyOtp(identifier, code, purpose);
       if (res?.verified) {
         if (res.user && res.tokens?.accessToken) {
+          if (useAppStore.getState().isLoggingOut) {
+            throw new Error('Sign-out cleanup is still running. Please try again shortly.');
+          }
           setUser(res.user);
-          setTokens(res.tokens.accessToken, res.tokens.refreshToken);
+          setTokens(res.tokens.accessToken, res.tokens.refreshToken, res.sessionId ?? null);
           // RootNavigator navigates to 'Main' when isAuthenticated flips true.
           setAuthenticated(true);
+          NotificationManager.getInstance().registerForAuthenticatedSession();
         } else {
           setNotice('Verified! Please sign in to continue.');
           navigation.replace('Login');

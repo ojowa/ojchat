@@ -57,7 +57,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Logout and revoke tokens' })
   async logout(@Headers('x-user-id') userId: string, @Body() body: LogoutDto) {
-    return this.authService.logout({ userId, ...body });
+    return this.authService.logout({ ...body, userId });
   }
 
   @Get('devices')

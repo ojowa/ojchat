@@ -127,6 +127,7 @@ export const ENDPOINTS = {
     PREFERENCES: '/notifications/preferences',
     MARK_READ: '/notifications/read',
     REGISTER: '/notifications/register',
+    UNREGISTER: (token: string) => `/notifications/register/${encodeURIComponent(token)}`,
   },
   SEARCH: {
     USERS: '/search/users',

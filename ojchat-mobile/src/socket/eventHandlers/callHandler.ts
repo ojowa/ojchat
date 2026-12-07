@@ -36,6 +36,7 @@ interface WebRTCManager {
 export class CallHandler {
   private onIncomingCallCallback: IncomingCallCallback | null = null;
   private onCallStateCallback: CallStateCallback | null = null;
+  private callStateListeners = new Set<CallStateCallback>();
   private pendingIncomingCalls = new Map<string, PendingIncomingCall>();
   private pendingOffers = new Map<string, PendingOffer>();
   private pendingIceCandidates = new Map<string, RTCIceCandidateInit[]>();
@@ -55,6 +56,32 @@ export class CallHandler {
 
   setOnCallStateChange(callback: CallStateCallback): void {
     this.onCallStateCallback = callback;
+  }
+
+  prepareIncomingCall(data: {
+    callId: string;
+    callerId: string;
+    conversationId?: string;
+    callType: 'audio' | 'video';
+  }): void {
+    if (this.pendingIncomingCalls.has(data.callId)) return;
+    this.pendingIncomingCalls.set(data.callId, {
+      callerId: data.callerId,
+      callType: data.callType,
+    });
+    this.onIncomingCallCallback?.({
+      callId: data.callId,
+      callerId: data.callerId,
+      conversationId: data.conversationId,
+      callerName: '',
+      callType: data.callType,
+      status: 'ringing',
+    });
+  }
+
+  subscribeCallStateChange(callback: CallStateCallback): () => void {
+    this.callStateListeners.add(callback);
+    return () => this.callStateListeners.delete(callback);
   }
 
   onIncomingCall = (data: {
@@ -157,6 +184,13 @@ export class CallHandler {
   }
 
   clearPendingCall(callId: string, status = 'ended'): void {
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const notifee = require('@notifee/react-native').default;
+      void notifee.cancelNotification(callId);
+    } catch {
+      // Native notification cancellation is unavailable in non-native/test runtimes.
+    }
     this.pendingIncomingCalls.delete(callId);
     this.pendingOffers.delete(callId);
     this.pendingIceCandidates.delete(callId);
@@ -169,6 +203,7 @@ export class CallHandler {
     }
 
     this.onCallStateCallback?.(callId, status);
+    this.callStateListeners.forEach((callback) => callback(callId, status));
   }
 
   onAnswer = async (data: {

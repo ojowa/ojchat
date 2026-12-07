@@ -125,9 +125,7 @@ export const RootNavigator: React.FC = () => {
             // above and replayed after login.
             navigationRef.resetRoot({ index: 0, routes: [{ name: 'Auth' }] });
           } else {
-            // Logout keeps the historical push behaviour, so a later login
-            // pops back to the Main route already in the stack.
-            navigationRef.navigate('Auth');
+            navigationRef.resetRoot({ index: 0, routes: [{ name: 'Auth' }] });
           }
         }
         return;

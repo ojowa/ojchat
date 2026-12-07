@@ -33,6 +33,8 @@ Make incoming audio and video calls appear and ring promptly, require the recipi
 4. Add an audible ringtone while the incoming screen is active. Reuse an existing audio dependency if suitable; otherwise select and document a maintained React Native audio implementation.
 5. Start and stop ringtone playback with call state: stop on Accept, Decline, end, timeout, screen removal, or app interruption. Verify loop behavior, volume, audio focus/session, and silent-mode behavior on both platforms.
 
+**Foreground implementation note:** The mobile app reuses its existing `react-native-audio-recorder-player` dependency and bundles a short, original WAV tone for iOS and Android. Playback loops while the incoming screen is focused and the app is active, at 65% player volume; call termination, screen removal, and app `inactive`/`background` states stop it. Looping, stop, and restart are covered by a focused test. The library uses an iOS `.playAndRecord` session with speaker routing; its Android player does not explicitly request audio focus or select the ringtone audio stream. Verify audio-session/focus and silent/ringer-mode behavior on physical devices before release; these device behaviors have not been tested here.
+
 ### 3. Start signaling promptly and report failures
 
 1. Reorder caller setup so the server receives the call invitation before awaiting local camera/microphone setup; initialize caller media while the recipient is being notified.
@@ -40,6 +42,8 @@ Make incoming audio and video calls appear and ring promptly, require the recipi
 3. Add a server acknowledgement and timeout for call initiation. Do not display a successful outgoing call state if the invitation was not accepted by the server.
 4. Replace silent drops for call signaling while disconnected with a clear wait-for-connection or fail-fast path. Do not queue stale SDP/ICE messages for later delivery.
 5. Add a finite ringing timeout and clean up the caller and recipient state consistently when it expires.
+
+**Signaling implementation status:** Call initiation now waits for a server acknowledgement and fails immediately when the calls socket is disconnected. The gateway acknowledges successful call-room creation through a Socket.IO ack callback, and a 30-second timeout prevents unanswered calls from remaining active. Caller and recipient call screens close when the call state becomes ended.
 
 ### 4. Support background and terminated apps
 
@@ -50,6 +54,8 @@ Make incoming audio and video calls appear and ring promptly, require the recipi
    - Android: high-priority push and an appropriate incoming-call notification/full-screen presentation, subject to Android version and notification permission requirements.
 4. Register, refresh, and remove device push tokens; handle notification tap/Accept/Decline actions and reconcile them with the server's call state.
 5. Keep socket delivery as the fast path for connected apps and use push as the wake-up/fallback path. Expired, rejected, or already-answered calls must not show a stale incoming-call UI.
+
+**Background implementation status:** Call initiation persists the ringing session before sending `call.ringing` or an `incoming_call` push. The gateway persists answer, reject, end, and timeout transitions in `call_sessions`; on reconnect it restores only ringing sessions that are still inside the 30-second timeout, including after a backend restart. The `PersistGatewayCallState` migration adds conversation metadata and reconnect-query indexes and must be applied before deploying this version. The backend sends FCM pushes using Firebase Admin credentials when configured, retains active device tokens, and deactivates invalid tokens. Android foreground/background notifications use the `calls` channel and Accept/Decline actions; iOS receives FCM/APNs payload routing but native CallKit is not included until the iOS VoIP entitlement and CallKit integration are provisioned. The gateway replays `call.ringing` when a recipient's calls socket reconnects, and call notifications are cancelled by terminal call state.
 
 ### 5. Verify deployment configuration
 

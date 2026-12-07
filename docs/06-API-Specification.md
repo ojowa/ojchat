@@ -254,6 +254,7 @@ POST /v1/auth/register
       "refresh_token": "rt_x1y2z3...",
       "expires_in": 900
     },
+    "sessionId": "00000000-0000-4000-8000-000000000001",
     "requires_email_verification": true,
     "requires_profile_setup": true
   }
@@ -342,6 +343,7 @@ POST /v1/auth/login
       "refresh_token": "rt_newtoken...",
       "expires_in": 900
     },
+    "sessionId": "00000000-0000-4000-8000-000000000001",
     "requires_2fa": false
   }
 }
@@ -487,7 +489,8 @@ POST /v1/auth/otp/verify
       "access_token": "eyJhbGciOiJSUzI1NiIs...",
       "refresh_token": "rt_verified...",
       "expires_in": 900
-    }
+    },
+    "sessionId": "00000000-0000-4000-8000-000000000001"
   }
 }
 ```
@@ -543,7 +546,8 @@ POST /v1/auth/refresh
       "access_token": "eyJhbGciOiJSUzI1NiIs...",
       "refresh_token": "rt_newrotated...",
       "expires_in": 900
-    }
+    },
+    "sessionId": "00000000-0000-4000-8000-000000000001"
   }
 }
 ```
@@ -568,7 +572,12 @@ curl -X POST https://api.ojchat.app/v1/auth/refresh \
 
 ### 4.6 Logout
 
-Revokes the current session and optionally all sessions.
+Revokes the supplied session for the authenticated user. Mobile clients should
+send the `sessionId` returned by login, registration, OTP verification, or token
+refresh so logging out on one device does not terminate other devices. If
+an older client has no `sessionId`, it can send its `refreshToken` to scope the
+revocation. If both are omitted, all active sessions for the authenticated
+user are revoked.
 
 ```
 POST /v1/auth/logout
@@ -581,7 +590,7 @@ Authorization: Bearer <access_token>
 
 ```json
 {
-  "all_devices": false
+  "sessionId": "00000000-0000-4000-8000-000000000001"
 }
 ```
 
@@ -603,7 +612,7 @@ Authorization: Bearer <access_token>
 curl -X POST https://api.ojchat.app/v1/auth/logout \
   -H "Authorization: Bearer eyJhbGciOiJSUzI1NiIs..." \
   -H "Content-Type: application/json" \
-  -d '{"all_devices": false}'
+  -d '{"sessionId": "00000000-0000-4000-8000-000000000001"}'
 ```
 
 ---
@@ -787,7 +796,8 @@ POST /v1/auth/biometric/login
       "access_token": "eyJhbGciOiJSUzI1NiIs...",
       "refresh_token": "rt_bio...",
       "expires_in": 900
-    }
+    },
+    "sessionId": "00000000-0000-4000-8000-000000000001"
   }
 }
 ```

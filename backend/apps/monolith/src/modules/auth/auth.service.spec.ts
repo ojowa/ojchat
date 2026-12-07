@@ -126,6 +126,41 @@ describe('AuthService password reset', () => {
     expect(emailService.sendOtpEmail).not.toHaveBeenCalled();
   });
 
+  it('revokes only the authenticated user session requested at logout', async () => {
+    sessionRepo.update.mockResolvedValue({ affected: 1 });
+
+    await service.logout({ userId: user.id, sessionId: 'session-current-device' });
+
+    expect(sessionRepo.update).toHaveBeenCalledWith(
+      { id: 'session-current-device', userId: user.id, isActive: true },
+      { isActive: false },
+    );
+    expect(eventEmitter.emit).toHaveBeenCalledWith('user.logged_out', { userId: user.id });
+  });
+
+  it('does not revoke another user session when a foreign session id is supplied', async () => {
+    sessionRepo.update.mockResolvedValue({ affected: 0 });
+
+    const result = await service.logout({ userId: user.id, sessionId: 'foreign-session' });
+
+    expect(result).toEqual({ loggedOut: true, sessionsRevoked: 0 });
+    expect(eventEmitter.emit).not.toHaveBeenCalled();
+  });
+
+  it('uses the refresh token to scope logout when an older client has no session ID', async () => {
+    sessionRepo.update.mockResolvedValue({ affected: 1 });
+
+    await service.logout({
+      userId: user.id,
+      refreshToken: 'current-device-refresh-token',
+    });
+
+    expect(sessionRepo.update).toHaveBeenCalledWith(
+      { refreshToken: 'current-device-refresh-token', userId: user.id, isActive: true },
+      { isActive: false },
+    );
+  });
+
   it('enforces the rolling per-email request limit', async () => {
     userRepo.findOne.mockResolvedValue(user);
     otpRepo.count.mockResolvedValue(5);

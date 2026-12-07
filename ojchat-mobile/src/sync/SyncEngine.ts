@@ -558,7 +558,11 @@ export class SyncEngine {
   destroy(): void {
     if (this.syncInterval) clearInterval(this.syncInterval);
     if (this.pullInterval) clearInterval(this.pullInterval);
-    if (this.appStateSubscription) this.appStateSubscription.remove();
-    if (this.netInfoUnsubscribe) this.netInfoUnsubscribe();
+    this.syncInterval = null;
+    this.pullInterval = null;
+    this.appStateSubscription?.remove();
+    this.appStateSubscription = null;
+    this.netInfoUnsubscribe?.();
+    this.netInfoUnsubscribe = null;
   }
 }

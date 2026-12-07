@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Put, Body, Query, Headers, Param } from '@nestjs/common';
+import { Controller, Get, Post, Put, Delete, Body, Query, Headers, Param } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { NotificationsService } from './notifications.service';
 import {
@@ -47,6 +47,12 @@ export class NotificationsController {
   @ApiOperation({ summary: 'Register device token' })
   registerDevice(@Headers('x-user-id') userId: string, @Body() body: DeviceRegisterDto) {
     return this.notificationsService.registerDevice(userId, body);
+  }
+
+  @Delete('register/:token')
+  @ApiOperation({ summary: 'Unregister device token' })
+  unregisterDevice(@Headers('x-user-id') userId: string, @Param('token') token: string) {
+    return this.notificationsService.unregisterDevice(userId, token);
   }
 
   @Post('track')

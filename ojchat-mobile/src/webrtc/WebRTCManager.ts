@@ -2,7 +2,12 @@ import { RTCPeerConnection, mediaDevices, MediaStream } from './bindings';
 import * as Crypto from '../services/crypto/aesCrypto';
 import { SOCKET_EVENTS } from '../constants/socketEvents';
 import SocketManager from '../socket/SocketManager';
-import { WEBRTC_CONFIG, CALL_QUALITY, CALL_QUALITY_CHECK_INTERVAL_MS } from '../constants/webrtc';
+import {
+  WEBRTC_CONFIG,
+  CALL_QUALITY,
+  CALL_TIMEOUT_MS,
+  CALL_QUALITY_CHECK_INTERVAL_MS,
+} from '../constants/webrtc';
 import { CallState, CallQualityStats } from '../types/webrtc';
 
 class WebRTCManager {
@@ -13,6 +18,7 @@ class WebRTCManager {
   private onStateChange: ((state: CallState | null) => void) | null = null;
   private reconnectAttempts = 0;
   private maxReconnectAttempts = 5;
+  private callTimeout: ReturnType<typeof setTimeout> | null = null;
 
   static getInstance(): WebRTCManager {
     if (!WebRTCManager.instance) WebRTCManager.instance = new WebRTCManager();
@@ -25,6 +31,13 @@ class WebRTCManager {
     conversationId?: string,
   ): Promise<void> {
     try {
+      if (!SocketManager.getInstance().isCallsConnected) {
+        throw new Error('Call signaling is disconnected. Check your connection and try again.');
+      }
+
+      const callId = await this.generateCallId();
+      await this.initiateCall(callId, peerId, type, conversationId);
+
       const localStream = await this.fetchLocalStream(type);
       const peerConnection = this.createPeerConnection();
 
@@ -35,8 +48,6 @@ class WebRTCManager {
         offerToReceiveVideo: type === 'video',
       });
       await peerConnection.setLocalDescription(offer);
-
-      const callId = await this.generateCallId();
 
       this.state = {
         callId,
@@ -69,6 +80,7 @@ class WebRTCManager {
       });
 
       this.startQualityMonitoring();
+      this.startCallTimeout(callId);
     } catch (error: any) {
       console.error('Failed to start call:', error.message);
       this.notifyStateChange();
@@ -107,9 +119,10 @@ class WebRTCManager {
         localStream,
         remoteStream: null,
         peerConnection: connection,
-        state: 'connecting',
+        state: 'connected',
         type: callType,
         startedAt: Date.now(),
+        connectedAt: Date.now(),
         isMuted: false,
         isVideoEnabled: callType === 'video',
         isSpeakerEnabled: true,
@@ -117,6 +130,7 @@ class WebRTCManager {
 
       this.notifyStateChange();
       this.reconnectAttempts = 0;
+      this.stopCallTimeout();
 
       SocketManager.getInstance().emit(SOCKET_EVENTS.SDP_ANSWER, {
         callId,
@@ -143,6 +157,7 @@ class WebRTCManager {
     if (this.state) {
       this.state.state = 'connected';
       this.state.connectedAt = Date.now();
+      this.stopCallTimeout();
       this.notifyStateChange();
     }
   }
@@ -181,6 +196,7 @@ class WebRTCManager {
         const iceState = pc.iceConnectionState;
         if (iceState === 'connected' || iceState === 'completed') {
           this.reconnectAttempts = 0;
+          this.stopCallTimeout();
           if (this.state && this.state.state !== 'connected') {
             this.state.state = 'connected';
             this.state.connectedAt = Date.now();
@@ -201,6 +217,65 @@ class WebRTCManager {
     } catch (error: any) {
       console.error('Failed to create PeerConnection:', error.message);
       throw new Error(`Failed to initialize PeerConnection: ${error.message}`);
+    }
+  }
+
+  private initiateCall(
+    callId: string,
+    peerId: string,
+    type: 'audio' | 'video',
+    conversationId?: string,
+  ): Promise<void> {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const timeout = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        reject(new Error('The call server did not acknowledge the invitation.'));
+      }, CALL_TIMEOUT_MS);
+
+      const sent = SocketManager.getInstance().emit(
+        SOCKET_EVENTS.CALL_INITIATED,
+        {
+          callId,
+          calleeId: peerId,
+          callType: type,
+          conversationId,
+        },
+        (response) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timeout);
+          const acknowledgement = response as { ok?: boolean; callId?: string } | undefined;
+          if (!acknowledgement?.ok || acknowledgement.callId !== callId) {
+            reject(new Error('The call server rejected the invitation.'));
+            return;
+          }
+          resolve();
+        },
+      );
+
+      if (!sent) {
+        settled = true;
+        clearTimeout(timeout);
+        reject(new Error('Call signaling is disconnected. Check your connection and try again.'));
+      }
+    });
+  }
+
+  private startCallTimeout(callId: string): void {
+    this.stopCallTimeout();
+    this.callTimeout = setTimeout(() => {
+      if (this.state?.callId !== callId) return;
+      if (this.state.state === 'connected') return;
+      void this.endCall();
+    }, CALL_TIMEOUT_MS);
+  }
+
+  private stopCallTimeout(): void {
+    if (this.callTimeout) {
+      clearTimeout(this.callTimeout);
+      this.callTimeout = null;
     }
   }
 
@@ -352,6 +427,7 @@ class WebRTCManager {
   }
 
   async endCall(): Promise<void> {
+    this.stopCallTimeout();
     this.stopQualityMonitoring();
     if (this.state?.peerConnection) {
       this.state.peerConnection.close();

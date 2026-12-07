@@ -18,6 +18,7 @@ const TOKEN_KEY = 'com.ojchat.tokens';
 interface TokenData {
   token: string | null;
   refreshToken: string | null;
+  sessionId: string | null;
 }
 
 async function loadTokens(): Promise<TokenData> {
@@ -25,22 +26,44 @@ async function loadTokens(): Promise<TokenData> {
     const data = await secureStorage.get(TOKEN_KEY);
     if (data) return JSON.parse(data);
   } catch {}
-  return { token: null, refreshToken: null };
+  return { token: null, refreshToken: null, sessionId: null };
 }
 
-async function saveTokens(token: string | null, refreshToken: string | null): Promise<void> {
-  if (token || refreshToken) {
-    await secureStorage.set(TOKEN_KEY, JSON.stringify({ token, refreshToken }));
+async function saveTokens(
+  token: string | null,
+  refreshToken: string | null,
+  sessionId: string | null,
+): Promise<void> {
+  if (token || refreshToken || sessionId) {
+    await secureStorage.set(TOKEN_KEY, JSON.stringify({ token, refreshToken, sessionId }));
   } else {
     await secureStorage.remove(TOKEN_KEY);
   }
+}
+
+let tokenWriteQueue: Promise<void> = Promise.resolve();
+
+function queueTokenSave(
+  token: string | null,
+  refreshToken: string | null,
+  sessionId: string | null,
+) {
+  const write = tokenWriteQueue.then(() => saveTokens(token, refreshToken, sessionId));
+  tokenWriteQueue = write.catch((error) => {
+    logger.warn('Failed to persist authentication tokens', {
+      message: error instanceof Error ? error.message : String(error),
+    });
+  });
+  return tokenWriteQueue;
 }
 
 interface AppState {
   user: User | null;
   token: string | null;
   refreshToken: string | null;
+  sessionId: string | null;
   isAuthenticated: boolean;
+  isLoggingOut: boolean;
   isBiometricEnabled: boolean;
   isOnline: boolean;
   activeChatId: string | null;
@@ -49,7 +72,7 @@ interface AppState {
   matches: Match[];
   pendingNewMatch: Match | null;
   setUser: (user: User) => void;
-  setTokens: (token: string, refreshToken: string) => void;
+  setTokens: (token: string, refreshToken: string, sessionId?: string | null) => void;
   setAuthenticated: (auth: boolean) => void;
   setBiometricEnabled: (enabled: boolean) => void;
   setOnline: (online: boolean) => void;
@@ -97,6 +120,7 @@ const appPersistStorage = {
           ...parsed.state,
           token: tokens.token,
           refreshToken: tokens.refreshToken,
+          sessionId: tokens.sessionId ?? null,
         },
       };
     } catch {
@@ -110,14 +134,30 @@ const appPersistStorage = {
     const tokens: TokenData = {
       token: data.state?.token || null,
       refreshToken: data.state?.refreshToken || null,
+      sessionId: data.state?.sessionId || null,
     };
-    await saveTokens(tokens.token, tokens.refreshToken);
+    const storedUser = data.state?.user as User | null | undefined;
+    const matchesCurrentAuth = () => {
+      const current = useAppStore.getState();
+      return (
+        tokens.token === current.token &&
+        tokens.refreshToken === current.refreshToken &&
+        tokens.sessionId === current.sessionId &&
+        (storedUser?.id ?? null) === (current.user?.id ?? null) &&
+        data.state?.isAuthenticated === current.isAuthenticated &&
+        data.state?.isBiometricEnabled === current.isBiometricEnabled
+      );
+    };
+    if (!matchesCurrentAuth()) return;
+    await queueTokenSave(tokens.token, tokens.refreshToken, tokens.sessionId);
+    if (!matchesCurrentAuth()) return;
     const sanitized = {
       ...data,
       state: {
         ...data.state,
         token: null,
         refreshToken: null,
+        sessionId: null,
       },
     };
     mmkvStorage.set(name, JSON.stringify(sanitized));
@@ -200,7 +240,9 @@ export const useAppStore = create<AppState>()(
         user: null,
         token: null,
         refreshToken: null,
+        sessionId: null,
         isAuthenticated: false,
+        isLoggingOut: false,
         isBiometricEnabled: false,
         isOnline: true,
         activeChatId: null,
@@ -209,12 +251,29 @@ export const useAppStore = create<AppState>()(
         matches: [],
         pendingNewMatch: null,
 
-        setUser: (user) => set({ user }),
-        setTokens: (token, refreshToken) => {
-          saveTokens(token, refreshToken);
-          set({ token, refreshToken });
+        setUser: (user) => {
+          if (get().isLoggingOut) {
+            logger.warn('Ignoring user update while logout cleanup is running');
+            return;
+          }
+          set({ user });
         },
-        setAuthenticated: (isAuthenticated) => set({ isAuthenticated }),
+        setTokens: (token, refreshToken, sessionId) => {
+          if (get().isLoggingOut) {
+            logger.warn('Ignoring token update while logout cleanup is running');
+            return;
+          }
+          const nextSessionId = sessionId === undefined ? get().sessionId : sessionId;
+          queueTokenSave(token, refreshToken, nextSessionId);
+          set({ token, refreshToken, sessionId: nextSessionId });
+        },
+        setAuthenticated: (isAuthenticated) => {
+          if (isAuthenticated && get().isLoggingOut) {
+            logger.warn('Ignoring authentication update while logout cleanup is running');
+            return;
+          }
+          set({ isAuthenticated });
+        },
         setBiometricEnabled: (isBiometricEnabled) => set({ isBiometricEnabled }),
         setOnline: (isOnline) => set({ isOnline }),
         setActiveChatId: (activeChatId) => set({ activeChatId }),
@@ -302,73 +361,98 @@ export const useAppStore = create<AppState>()(
         logout: () => {
           if (logoutPromise) return logoutPromise;
 
+          const accessToken = get().token;
+          set({
+            user: null,
+            token: null,
+            refreshToken: null,
+            sessionId: null,
+            isAuthenticated: false,
+            isLoggingOut: true,
+            isBiometricEnabled: false,
+            activeChatId: null,
+            unreadCounts: {},
+            totalUnread: 0,
+            matches: [],
+            pendingNewMatch: null,
+          });
+
           logoutPromise = (async () => {
-            // Socket teardown so the old account's connection can't receive
-            // events after logout (audit H2/C4).
-            SocketManager.getInstance().disconnect();
+            const reportCleanupFailure = (operation: string, error: unknown) =>
+              logger.warn(`Failed to ${operation} on logout`, {
+                message: error instanceof Error ? error.message : String(error),
+              });
 
-            // Stop the NetInfo listener so a new login cycle doesn't stack
-            // triggerSync calls (audit M2). Lazily imported to avoid pulling
-            // @react-native-community/netinfo into the module graph for tests.
-            const { NetworkManager } = await import('../sync/NetworkManager');
-            NetworkManager.teardown();
+            const notificationCleanup = import('../notifications/NotificationManager')
+              .then(({ NotificationManager }) =>
+                NotificationManager.getInstance().logout(accessToken),
+              )
+              .catch((error) => reportCleanupFailure('stop notifications', error));
+            const callCleanup = import('../webrtc/WebRTCManager')
+              .then(({ default: WebRTCManager }) => WebRTCManager.getInstance().endCall())
+              .catch((error) => reportCleanupFailure('end active call', error));
+            const syncCleanup = import('../sync/SyncEngine')
+              .then(({ SyncEngine }) => SyncEngine.getInstance().destroy())
+              .catch((error) => reportCleanupFailure('stop sync engine', error));
+            const networkCleanup = import('../sync/NetworkManager')
+              .then(({ NetworkManager }) => NetworkManager.teardown())
+              .catch((error) => reportCleanupFailure('stop network monitoring', error));
 
-            // Clear React Query cache so the next account never sees stale
-            // data from this account (audit C4 #2).
+            await Promise.all([notificationCleanup, callCleanup, syncCleanup, networkCleanup]);
+            try {
+              SocketManager.getInstance().disconnect();
+            } catch (error) {
+              reportCleanupFailure('disconnect socket', error);
+            }
+
             const queryClient = getQueryClient();
-            if (queryClient) queryClient.clear();
-
-            // Wipe every app-owned table in the local database (audit C4 #1).
+            if (queryClient) {
+              try {
+                await queryClient.cancelQueries();
+              } catch (error) {
+                reportCleanupFailure('cancel pending queries', error);
+              }
+              queryClient.clear();
+            }
             try {
               await wipeLocalDatabase();
             } catch (error) {
-              logger.warn('Failed to wipe local database on logout', {
-                message: error instanceof Error ? error.message : String(error),
-              });
+              reportCleanupFailure('wipe local database', error);
             }
 
-            // Wipe E2EE keys held in the database (audit C4 #3).
             try {
               await KeyManager.deleteAllKeys();
             } catch (error) {
-              logger.warn('Failed to wipe crypto keys on logout', {
-                message: error instanceof Error ? error.message : String(error),
-              });
+              reportCleanupFailure('wipe crypto keys', error);
             }
 
-            // Clear the Keychain / Keystore (tokens, db key, signing key,
-            // ratchet state, mmkv key) (audit C4 #4).
             try {
+              await tokenWriteQueue;
               await secureStorage.clear();
             } catch (error) {
-              logger.warn('Failed to clear secure storage on logout', {
-                message: error instanceof Error ? error.message : String(error),
-              });
+              reportCleanupFailure('clear secure storage', error);
             }
 
-            // Clear MMKV (non-sensitive persisted UI state).
+            try {
+              const { BiometricAuthService } = await import('../services/storage/biometricAuth');
+              await BiometricAuthService.deleteCredentials();
+            } catch (error) {
+              reportCleanupFailure('clear biometric credentials', error);
+            }
+
             try {
               mmkvStorage.clearAll();
             } catch (error) {
-              logger.warn('Failed to clear MMKV on logout', {
-                message: error instanceof Error ? error.message : String(error),
-              });
+              reportCleanupFailure('clear persisted app state', error);
             }
 
-            // Await token cleanup so the app can't be killed mid-wipe (audit M24).
-            await saveTokens(null, null);
-            set({
-              user: null,
-              token: null,
-              refreshToken: null,
-              isAuthenticated: false,
-              activeChatId: null,
-              unreadCounts: {},
-              totalUnread: 0,
-              matches: [],
-              pendingNewMatch: null,
-            });
+            try {
+              await queueTokenSave(null, null, null);
+            } catch (error) {
+              reportCleanupFailure('clear authentication tokens', error);
+            }
           })().finally(() => {
+            set({ isLoggingOut: false });
             logoutPromise = null;
           });
           return logoutPromise;
@@ -380,6 +464,7 @@ export const useAppStore = create<AppState>()(
         partialize: (state) => ({
           token: state.token,
           refreshToken: state.refreshToken,
+          sessionId: state.sessionId,
           user: state.user,
           isAuthenticated: state.isAuthenticated,
           isBiometricEnabled: state.isBiometricEnabled,

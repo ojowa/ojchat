@@ -41,6 +41,7 @@ export const ActiveVoiceCallScreen: React.FC<ActiveVoiceCallScreenProps> = ({
   } = route?.params || {};
   const [callError, setCallError] = useState<string | null>(null);
   const {
+    callState,
     formattedDuration,
     isMuted,
     isSpeakerEnabled,
@@ -63,6 +64,12 @@ export const ActiveVoiceCallScreen: React.FC<ActiveVoiceCallScreenProps> = ({
       });
     }
   }, [callerId, conversationId, isInitiator, startCall]);
+
+  useEffect(() => {
+    if (callState?.state === 'ended') {
+      navigation.goBack();
+    }
+  }, [callState?.state, navigation]);
 
   const handleEndCall = useCallback(() => {
     endCall();

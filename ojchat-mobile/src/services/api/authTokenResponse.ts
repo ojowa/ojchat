@@ -1,6 +1,7 @@
 export interface AuthTokenPair {
   accessToken: string;
   refreshToken?: string;
+  sessionId?: string;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -24,5 +25,7 @@ export function parseAuthTokenResponse(response: unknown): AuthTokenPair | null 
       typeof tokens.refreshToken === 'string' && tokens.refreshToken
         ? tokens.refreshToken
         : undefined,
+    sessionId:
+      typeof payload?.sessionId === 'string' && payload.sessionId ? payload.sessionId : undefined,
   };
 }

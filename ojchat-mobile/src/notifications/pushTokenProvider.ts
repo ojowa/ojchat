@@ -41,3 +41,14 @@ export async function getPushToken(): Promise<string | null> {
     return null;
   }
 }
+
+export async function getInitialPushMessage(): Promise<Record<string, any> | null> {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const messaging = require('@react-native-firebase/messaging');
+    const message = await messaging().getInitialNotification();
+    return message?.data ? message.data : null;
+  } catch {
+    return null;
+  }
+}

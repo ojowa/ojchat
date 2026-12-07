@@ -19,6 +19,7 @@ export class CallsService {
       calleeId: data.recipientId,
       callType: data.callType || 'voice',
       status: 'ringing',
+      conversationId: data.conversationId,
     });
     const saved = await this.callRepo.save(call);
     this.eventEmitter.emit('call.started', {

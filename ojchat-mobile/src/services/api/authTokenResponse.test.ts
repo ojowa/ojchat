@@ -10,11 +10,13 @@ describe('parseAuthTokenResponse', () => {
             accessToken: 'access-token',
             refreshToken: 'refresh-token',
           },
+          sessionId: 'device-session',
         },
       }),
     ).toEqual({
       accessToken: 'access-token',
       refreshToken: 'refresh-token',
+      sessionId: 'device-session',
     });
   });
 

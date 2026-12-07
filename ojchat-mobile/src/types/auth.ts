@@ -23,6 +23,7 @@ export interface AuthTokens {
 export interface LoginResponse {
   user: User;
   tokens: AuthTokens;
+  sessionId?: string;
   requires2fa?: boolean;
   tempToken?: string;
   method?: string;

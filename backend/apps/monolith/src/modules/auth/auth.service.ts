@@ -101,7 +101,7 @@ export class AuthService {
     });
     const saved = await this.userRepo.save(user);
     const tokens = await this.generateTokens(saved);
-    await this.createSession(
+    const session = await this.createSession(
       saved.id,
       tokens.refreshToken,
       deviceId,
@@ -120,6 +120,7 @@ export class AuthService {
     return {
       user: this.sanitizeUser(saved),
       tokens: { ...tokens, expiresIn: 900 },
+      sessionId: session.id,
       requiresEmailVerification: true,
       requiresProfileSetup: true,
     };
@@ -167,7 +168,7 @@ export class AuthService {
       status: user.status === UserStatus.PENDING_VERIFICATION ? user.status : UserStatus.ACTIVE,
     });
     const tokens = await this.generateTokens(user);
-    await this.createSession(
+    const session = await this.createSession(
       user.id,
       tokens.refreshToken,
       deviceId,
@@ -179,6 +180,7 @@ export class AuthService {
     return {
       user: this.sanitizeUser(user),
       tokens: { ...tokens, expiresIn: 900 },
+      sessionId: session.id,
       requires2fa: false,
     };
   }
@@ -186,15 +188,15 @@ export class AuthService {
   async refresh(data: any) {
     const { refreshToken, deviceId, platform, osVersion, appVersion } = data;
     if (!refreshToken) throw new BadRequestException('Refresh token required');
-    const session = await this.sessionRepo.findOne({ where: { refreshToken, isActive: true } });
-    if (!session) throw new UnauthorizedException('Invalid refresh token');
-    if (session.expiresAt < new Date()) throw new UnauthorizedException('Refresh token expired');
-    const user = await this.userRepo.findOne({ where: { id: session.userId } });
+    const activeSession = await this.sessionRepo.findOne({ where: { refreshToken, isActive: true } });
+    if (!activeSession) throw new UnauthorizedException('Invalid refresh token');
+    if (activeSession.expiresAt < new Date()) throw new UnauthorizedException('Refresh token expired');
+    const user = await this.userRepo.findOne({ where: { id: activeSession.userId } });
     if (!user || user.status === UserStatus.SUSPENDED)
       throw new UnauthorizedException('Account not available');
-    await this.sessionRepo.update(session.id, { isActive: false });
+    await this.sessionRepo.update(activeSession.id, { isActive: false });
     const tokens = await this.generateTokens(user);
-    await this.createSession(
+    const session = await this.createSession(
       user.id,
       tokens.refreshToken,
       deviceId,
@@ -202,18 +204,32 @@ export class AuthService {
       osVersion,
       appVersion,
     );
-    return { tokens: { ...tokens, expiresIn: 900 } };
+    return { tokens: { ...tokens, expiresIn: 900 }, sessionId: session.id };
   }
 
   async logout(data: any) {
-    const { userId, sessionId } = data;
-    if (sessionId) {
-      await this.sessionRepo.update(sessionId, { isActive: false });
+    const { userId, sessionId, refreshToken } = data;
+    if (!userId) throw new UnauthorizedException('Authenticated user required');
+    let sessionsRevoked: number | undefined;
+    if (sessionId || refreshToken) {
+      const sessionCriteria = sessionId
+        ? { id: sessionId, userId, isActive: true }
+        : { refreshToken, userId, isActive: true };
+      const result = await this.sessionRepo.update(
+        sessionCriteria,
+        { isActive: false },
+      );
+      if (result.affected === 0) return { loggedOut: true, sessionsRevoked: 0 };
+      sessionsRevoked = result.affected ?? 1;
     } else {
-      await this.sessionRepo.update({ userId, isActive: true }, { isActive: false });
+      const result = await this.sessionRepo.update(
+        { userId, isActive: true },
+        { isActive: false },
+      );
+      sessionsRevoked = result.affected;
     }
     this.eventEmitter.emit('user.logged_out', { userId });
-    return { loggedOut: true, sessionsRevoked: 1 };
+    return { loggedOut: true, sessionsRevoked };
   }
 
   async sendOtp(data: any) {
@@ -290,6 +306,7 @@ export class AuthService {
         return { verified: true, purpose, userId: user.id, resetToken };
       }
       const tokens = await this.generateTokens(user);
+      const session = await this.createSession(user.id, tokens.refreshToken);
       const fresh = await this.userRepo.findOne({ where: { id: user.id } });
       return {
         verified: true,
@@ -297,6 +314,7 @@ export class AuthService {
         userId: user.id,
         user: this.sanitizeUser(fresh ?? user),
         tokens: { ...tokens, expiresIn: 900 },
+        sessionId: session.id,
       };
     }
     // A password_reset code without a linked account cannot be redeemed for
@@ -509,7 +527,12 @@ export class AuthService {
       throw new UnauthorizedException('Account has been banned');
     await this.userRepo.update(user.id, { lastLoginAt: new Date(), lastActiveAt: new Date() });
     const tokens = await this.generateTokens(user);
-    return { user: this.sanitizeUser(user), tokens: { ...tokens, expiresIn: 900 } };
+    const session = await this.createSession(user.id, tokens.refreshToken);
+    return {
+      user: this.sanitizeUser(user),
+      tokens: { ...tokens, expiresIn: 900 },
+      sessionId: session.id,
+    };
   }
 
   async removeBiometric(userId: string, biometricId: string) {
@@ -632,9 +655,13 @@ export class AuthService {
     });
 
     const tokens = await this.generateTokens(user);
-    await this.createSession(user.id, tokens.refreshToken);
+    const session = await this.createSession(user.id, tokens.refreshToken);
     this.eventEmitter.emit('user.logged_in', { userId: user.id, email: user.email });
-    return { user: this.sanitizeUser(user), tokens: { ...tokens, expiresIn: 900 } };
+    return {
+      user: this.sanitizeUser(user),
+      tokens: { ...tokens, expiresIn: 900 },
+      sessionId: session.id,
+    };
   }
 
   async disable2FA(userId: string, code: string) {

@@ -1,5 +1,5 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Dimensions } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Dimensions, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
 import LinearGradient from 'react-native-linear-gradient';
@@ -46,7 +46,7 @@ const SOCIAL_MENU: MenuItem[] = [
 ];
 
 export const ProfileScreen: React.FC<MainTabScreenProps<'Profile'>> = ({ navigation }) => {
-  const { user, logout } = useAuth();
+  const { user, logout, logoutLoading } = useAuth();
   const { data: profileData } = useQuery({
     queryKey: ['profile'],
     queryFn: () => apiClient.get(ENDPOINTS.USERS.ME + '/profile').then((r) => r.data),
@@ -97,6 +97,13 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'Profile'>> = ({ navigat
       </View>
     </View>
   );
+
+  const confirmLogout = () => {
+    Alert.alert('Log Out', 'Are you sure you want to log out?', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Log Out', style: 'destructive', onPress: () => logout() },
+    ]);
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -171,9 +178,14 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'Profile'>> = ({ navigat
         {renderMenuSection('Social', SOCIAL_MENU)}
 
         {/* Logout */}
-        <TouchableOpacity style={styles.logoutButton} onPress={logout} activeOpacity={0.7}>
+        <TouchableOpacity
+          style={styles.logoutButton}
+          onPress={confirmLogout}
+          activeOpacity={0.7}
+          disabled={logoutLoading}
+        >
           <Ionicons name="log-out-outline" size={18} color={colors.error} />
-          <Text style={styles.logoutText}>Log Out</Text>
+          <Text style={styles.logoutText}>{logoutLoading ? 'Logging out...' : 'Log Out'}</Text>
         </TouchableOpacity>
 
         <View style={styles.bottomSpacer} />

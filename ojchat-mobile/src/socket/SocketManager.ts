@@ -150,14 +150,15 @@ class SocketManager {
     this.callsSocket.on(SOCKET_EVENTS.ICE_CANDIDATE, this.callHandler.onIceCandidate);
   }
 
-  emit(event: string, data?: unknown, callback?: (response: unknown) => void): void {
+  emit(event: string, data?: unknown, callback?: (response: unknown) => void): boolean {
     const isCallEvent =
       event.startsWith('call.') || event.startsWith('sdp.') || event.startsWith('ice.');
     const socket = isCallEvent ? this.callsSocket : this.chatSocket;
 
-    if (!socket?.connected) return;
+    if (!socket?.connected) return false;
     if (callback) socket.emit(event, data, callback);
     else socket.emit(event, data);
+    return true;
   }
 
   joinConversation(conversationId: string): void {

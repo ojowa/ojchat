@@ -45,6 +45,7 @@ export const ActiveVideoCallScreen: React.FC<ActiveVideoCallScreenProps> = ({
   const pipHeight = pipWidth * 1.33;
   const pipBottom = Math.max(120, screenHeight * 0.15);
   const {
+    callState,
     formattedDuration,
     isMuted,
     connectionState,
@@ -69,6 +70,12 @@ export const ActiveVideoCallScreen: React.FC<ActiveVideoCallScreenProps> = ({
       });
     }
   }, [callerId, conversationId, isInitiator, startCall]);
+
+  useEffect(() => {
+    if (callState?.state === 'ended') {
+      navigation.goBack();
+    }
+  }, [callState?.state, navigation]);
 
   const handleEndCall = useCallback(() => {
     endCall();

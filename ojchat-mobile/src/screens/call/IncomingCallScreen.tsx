@@ -12,6 +12,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import FastImage, { FastImageBackground } from 'react-native-fast-image';
 import { CALL_TIMEOUT_MS } from '../../constants/webrtc';
 import SocketManager from '../../socket/SocketManager';
+import { useIncomingCallRingtone } from '../../hooks/useIncomingCallRingtone';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
@@ -42,11 +43,14 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
   const {
     callId,
     callerId,
-    callerName = '',
-    callerAvatar,
+    callerName: initialCallerName = 'Unknown',
+    callerAvatar: initialCallerAvatar,
     callType = 'audio',
     conversationId,
   } = route?.params || {};
+  const [callerName, setCallerName] = useState(initialCallerName || 'Unknown');
+  const [callerAvatar, setCallerAvatar] = useState(initialCallerAvatar);
+  const [isRinging, setIsRinging] = useState(true);
   const token = useAppStore((state) => state.token);
   const { width: screenWidth } = useWindowDimensions();
   const avatarSize = Math.min(120, screenWidth * 0.3);
@@ -56,11 +60,40 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
   const acceptingRef = useRef(false);
   const [isAccepting, setIsAccepting] = useState(false);
 
+  useIncomingCallRingtone(Boolean(callId) && isRinging);
+
+  useEffect(() => {
+    if (!callerId) return undefined;
+    let active = true;
+    setCallerName(initialCallerName || 'Unknown');
+    setCallerAvatar(initialCallerAvatar);
+
+    apiClient
+      .get(ENDPOINTS.USERS.PUBLIC(callerId))
+      .then((res) => {
+        if (!active) return;
+        const caller = res.data as any;
+        setCallerName(caller?.fullName || 'Unknown');
+        setCallerAvatar(caller?.photos?.[0]?.url);
+      })
+      .catch((err) => {
+        logger.warn('Failed to fetch caller profile', {
+          callerId,
+          message: err instanceof Error ? err.message : String(err),
+        });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [callerId, initialCallerAvatar, initialCallerName]);
+
   useEffect(() => {
     terminalRef.current = false;
     const timeout = setTimeout(() => {
       if (acceptingRef.current || !callId) return;
       terminalRef.current = true;
+      setIsRinging(false);
       callHandler.clearPendingCall(callId, 'timeout');
       SocketManager.getInstance().rejectCall(callId, 'timeout');
       navigation.goBack();
@@ -73,6 +106,7 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
     const unsubscribe = navigation.addListener('beforeRemove', () => {
       if (callId && !terminalRef.current) {
         terminalRef.current = true;
+        setIsRinging(false);
         callHandler.clearPendingCall(callId, 'ended');
       }
     });
@@ -80,9 +114,36 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
     return unsubscribe;
   }, [callHandler, callId, navigation]);
 
+  useEffect(
+    () => () => {
+      if (callId && !terminalRef.current) {
+        terminalRef.current = true;
+        callHandler.clearPendingCall(callId, 'ended');
+      }
+    },
+    [callHandler, callId],
+  );
+
+  useEffect(
+    () =>
+      callHandler.subscribeCallStateChange((changedCallId, status) => {
+        if (changedCallId !== callId) return;
+        setIsRinging(false);
+        if (
+          !terminalRef.current &&
+          (status === 'ended' || status === 'rejected' || status === 'timeout')
+        ) {
+          terminalRef.current = true;
+          navigation.goBack();
+        }
+      }),
+    [callHandler, callId, navigation],
+  );
+
   const handleDecline = () => {
     if (terminalRef.current || !callId) return;
     terminalRef.current = true;
+    setIsRinging(false);
     callHandler.clearPendingCall(callId, 'rejected');
     if (callId) {
       SocketManager.getInstance().rejectCall(callId, 'declined');
@@ -113,6 +174,7 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
   const handleAccept = async () => {
     if (!callId || terminalRef.current || acceptingRef.current) return;
     acceptingRef.current = true;
+    setIsRinging(false);
     setIsAccepting(true);
 
     try {

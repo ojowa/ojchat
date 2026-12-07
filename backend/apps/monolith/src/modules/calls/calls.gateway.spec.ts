@@ -1,21 +1,63 @@
 import * as jwt from 'jsonwebtoken';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Socket } from 'socket.io';
+import { Repository } from 'typeorm';
+import { CallSession } from '@app/common/entities';
 
 import { CallsGateway } from './calls.gateway';
 
 const SECRET = 'calls-gateway-test-secret';
 
 type Emitted = { socketId: string; event: string; data: any };
+type CallStore = { repository: Repository<CallSession>; sessions: Partial<CallSession>[] };
 
-function createGateway() {
-  const gateway = new CallsGateway();
+function createCallStore(initial: Partial<CallSession>[] = []): CallStore {
+  const sessions = [...initial];
+  const matches = (session: Partial<CallSession>, criteria: Record<string, any>) =>
+    Object.entries(criteria).every(([key, expected]) => {
+      if (expected && typeof expected === 'object' && expected._type === 'in') {
+        return expected._value.includes((session as Record<string, any>)[key]);
+      }
+      return (session as Record<string, any>)[key] === expected;
+    });
+
+  const repository = {
+    find: jest.fn(async ({ where }: { where: Record<string, any>[] }) =>
+      sessions.filter((session) => where.some((criteria) => matches(session, criteria))),
+    ),
+    findOne: jest.fn(
+      async ({ where }: { where: Record<string, any> }) =>
+        sessions.find((session) => matches(session, where)) ?? null,
+    ),
+    create: jest.fn((session) => session),
+    insert: jest.fn(async (session: Partial<CallSession>) => {
+      sessions.push({ ...session, startedAt: session.startedAt ?? new Date() });
+      return { identifiers: [{ id: session.id }] };
+    }),
+    update: jest.fn(async (criteria, changes: Partial<CallSession>) => {
+      const where = typeof criteria === 'string' ? { id: criteria } : criteria;
+      let affected = 0;
+      for (const session of sessions) {
+        if (matches(session, where)) {
+          Object.assign(session, changes);
+          affected += 1;
+        }
+      }
+      return { affected };
+    }),
+  };
+  return { repository: repository as unknown as Repository<CallSession>, sessions };
+}
+
+function createGateway(callStore = createCallStore(), eventEmitter?: EventEmitter2) {
+  const gateway = new CallsGateway(callStore.repository, eventEmitter);
   const emitted: Emitted[] = [];
   gateway.server = {
     to: (socketId: string) => ({
       emit: (event: string, data: any) => emitted.push({ socketId, event, data }),
     }),
   } as any;
-  return { gateway, emitted };
+  return { gateway, emitted, callStore };
 }
 
 function makeClient(id: string, userId?: string): Socket {
@@ -37,8 +79,8 @@ function connect(gateway: CallsGateway, id: string, userId: string): Socket {
 }
 
 /** Starts a call the way the mobile client does: caller emits `call.initiated`. */
-function startCall(gateway: CallsGateway, caller: Socket, callId: string, calleeId: string) {
-  gateway.handleCallInitiated(caller, { callId, calleeId, callType: 'audio' });
+async function startCall(gateway: CallsGateway, caller: Socket, callId: string, calleeId: string) {
+  await gateway.handleCallInitiated(caller, { callId, calleeId, callType: 'audio' });
 }
 
 describe('CallsGateway authorization', () => {
@@ -47,7 +89,7 @@ describe('CallsGateway authorization', () => {
   });
 
   it('rejects connections that carry no token', () => {
-    const gateway = new CallsGateway();
+    const { gateway } = createGateway();
     const client = makeClient('socket-1');
 
     gateway.handleConnection(client);
@@ -57,7 +99,7 @@ describe('CallsGateway authorization', () => {
   });
 
   it('registers the verified JWT subject even when the handshake claims another user', () => {
-    const gateway = new CallsGateway();
+    const { gateway } = createGateway();
     const client = makeClient('socket-2', 'real-user');
     (client.handshake as any).query = { userId: 'victim' };
 
@@ -67,12 +109,12 @@ describe('CallsGateway authorization', () => {
     expect(client.data.userId).toBe('real-user');
   });
 
-  it('rings the callee with the verified caller identity, not one from the payload', () => {
+  it('rings the callee with the verified caller identity, not one from the payload', async () => {
     const { gateway, emitted } = createGateway();
     const caller = connect(gateway, 'socket-caller', 'caller-1');
     connect(gateway, 'socket-callee', 'callee-1');
 
-    gateway.handleCallInitiated(caller, {
+    await gateway.handleCallInitiated(caller, {
       callId: 'call-1',
       calleeId: 'callee-1',
       callerId: 'spoofed-someone-else',
@@ -92,75 +134,232 @@ describe('CallsGateway authorization', () => {
     });
   });
 
-  it('lets only the callee answer', () => {
+  it('acknowledges call initiation only after the call room is persisted', async () => {
+    const { gateway } = createGateway();
+    const caller = connect(gateway, 'socket-caller', 'caller-ack');
+    connect(gateway, 'socket-callee', 'callee-ack');
+    const ack = jest.fn();
+
+    await gateway.handleCallInitiated(
+      caller,
+      { callId: 'call-ack', calleeId: 'callee-ack', callType: 'audio' },
+      ack,
+    );
+
+    expect(ack).toHaveBeenCalledWith({ ok: true, callId: 'call-ack' });
+  });
+
+  it('does not persist or notify twice for a duplicate initiation event', async () => {
+    const eventEmitter = { emit: jest.fn() } as unknown as EventEmitter2;
+    const { gateway, emitted, callStore } = createGateway(createCallStore(), eventEmitter);
+    const caller = connect(gateway, 'socket-caller', 'caller-idempotent');
+    connect(gateway, 'socket-callee', 'callee-idempotent');
+    const firstAck = jest.fn();
+    const duplicateAck = jest.fn();
+    const initiation = {
+      callId: 'call-idempotent',
+      calleeId: 'callee-idempotent',
+      callType: 'audio',
+    };
+
+    await gateway.handleCallInitiated(caller, initiation, firstAck);
+    await gateway.handleCallInitiated(caller, initiation, duplicateAck);
+
+    expect(firstAck).toHaveBeenCalledWith({ ok: true, callId: 'call-idempotent' });
+    expect(duplicateAck).toHaveBeenCalledWith({ ok: true, callId: 'call-idempotent' });
+    expect(callStore.repository.insert).toHaveBeenCalledTimes(1);
+    expect(emitted.filter((event) => event.event === 'call.ringing')).toHaveLength(1);
+    expect(eventEmitter.emit).toHaveBeenCalledTimes(1);
+  });
+
+  it('replays an active ringing call when the callee reconnects', async () => {
     const { gateway, emitted } = createGateway();
+    const caller = connect(gateway, 'socket-caller', 'caller-replay');
+    await gateway.handleCallInitiated(caller, {
+      callId: 'call-replay',
+      calleeId: 'callee-replay',
+      callType: 'video',
+      conversationId: 'conversation-replay',
+    });
+
+    const reconnectedCallee = makeClient('socket-callee-reconnected', 'callee-replay');
+    await gateway.handleConnection(reconnectedCallee);
+
+    expect(reconnectedCallee.join).toHaveBeenCalledWith('call-replay');
+    expect(emitted).toContainEqual(
+      expect.objectContaining({
+        socketId: 'socket-callee-reconnected',
+        event: 'call.ringing',
+        data: expect.objectContaining({
+          callId: 'call-replay',
+          callerId: 'caller-replay',
+          callType: 'video',
+          conversationId: 'conversation-replay',
+        }),
+      }),
+    );
+  });
+
+  it('persists ringing calls and restores them after the gateway is recreated', async () => {
+    const callStore = createCallStore();
+    const firstGateway = createGateway(callStore);
+    const caller = connect(firstGateway.gateway, 'socket-caller', 'caller-durable');
+    const ack = jest.fn();
+
+    await firstGateway.gateway.handleCallInitiated(
+      caller,
+      {
+        callId: 'call-durable',
+        calleeId: 'callee-durable',
+        callType: 'video',
+        conversationId: 'conversation-durable',
+      },
+      ack,
+    );
+
+    expect(ack).toHaveBeenCalledWith({ ok: true, callId: 'call-durable' });
+    expect(callStore.sessions[0]).toMatchObject({
+      id: 'call-durable',
+      callerId: 'caller-durable',
+      calleeId: 'callee-durable',
+      callType: 'video',
+      conversationId: 'conversation-durable',
+      status: 'ringing',
+    });
+
+    const restartedGateway = createGateway(callStore);
+    const reconnectedCallee = makeClient('socket-callee-after-restart', 'callee-durable');
+    await restartedGateway.gateway.handleConnection(reconnectedCallee);
+
+    expect(reconnectedCallee.join).toHaveBeenCalledWith('call-durable');
+    expect(restartedGateway.emitted).toContainEqual(
+      expect.objectContaining({
+        socketId: 'socket-callee-after-restart',
+        event: 'call.ringing',
+        data: expect.objectContaining({
+          callId: 'call-durable',
+          callerId: 'caller-durable',
+          callType: 'video',
+          conversationId: 'conversation-durable',
+        }),
+      }),
+    );
+  });
+
+  it('marks expired persisted ringing calls ended and does not replay them', async () => {
+    const callStore = createCallStore([
+      {
+        id: 'call-expired',
+        callerId: 'caller-expired',
+        calleeId: 'callee-expired',
+        callType: 'audio',
+        status: 'ringing',
+        startedAt: new Date(Date.now() - 31_000),
+      },
+    ]);
+    const { gateway, emitted } = createGateway(callStore);
+    const callee = makeClient('socket-callee-expired', 'callee-expired');
+
+    await gateway.handleConnection(callee);
+
+    expect(callStore.sessions[0]).toMatchObject({
+      id: 'call-expired',
+      status: 'ended',
+      endReason: 'timeout',
+    });
+
+    expect(emitted).not.toContainEqual(expect.objectContaining({ event: 'call.ringing' }));
+  });
+
+  it('does not replay a persisted call that was already answered', async () => {
+    const callStore = createCallStore([
+      {
+        id: 'call-answered-before-restart',
+        callerId: 'caller-answered',
+        calleeId: 'callee-answered',
+        callType: 'video',
+        status: 'active',
+        startedAt: new Date(),
+      },
+    ]);
+    const { gateway, emitted } = createGateway(callStore);
+
+    await gateway.handleConnection(makeClient('socket-callee-answered', 'callee-answered'));
+
+    expect(emitted).not.toContainEqual(expect.objectContaining({ event: 'call.ringing' }));
+  });
+
+  it('lets only the callee answer', async () => {
+    const { gateway, emitted, callStore } = createGateway();
     const caller = connect(gateway, 'socket-caller', 'caller-1');
     const callee = connect(gateway, 'socket-callee', 'callee-1');
-    startCall(gateway, caller, 'call-1', 'callee-1');
+    await startCall(gateway, caller, 'call-1', 'callee-1');
     emitted.length = 0;
 
-    gateway.handleCallAnswered(caller, { callId: 'call-1' });
+    await gateway.handleCallAnswered(caller, { callId: 'call-1' });
 
     expect(emitted).toHaveLength(0);
 
-    gateway.handleCallAnswered(callee, { callId: 'call-1' });
+    await gateway.handleCallAnswered(callee, { callId: 'call-1' });
 
     expect(emitted).toEqual([
       { socketId: 'socket-caller', event: 'call.answered', data: { callId: 'call-1' } },
     ]);
+    expect(callStore.sessions[0]).toMatchObject({ status: 'active' });
   });
 
-  it('drops answered/rejected/ended for a guessed callId from a non-participant', () => {
+  it('drops answered/rejected/ended for a guessed callId from a non-participant', async () => {
     const { gateway, emitted } = createGateway();
     const caller = connect(gateway, 'socket-caller', 'caller-1');
     connect(gateway, 'socket-callee', 'callee-1');
     const outsider = connect(gateway, 'socket-outsider', 'outsider-1');
-    startCall(gateway, caller, 'call-1', 'callee-1');
+    await startCall(gateway, caller, 'call-1', 'callee-1');
     emitted.length = 0;
 
-    gateway.handleCallAnswered(outsider, { callId: 'call-1' });
-    gateway.handleCallRejected(outsider, { callId: 'call-1', reason: 'declined' });
-    gateway.handleCallEnded(outsider, { callId: 'call-1' });
+    await gateway.handleCallAnswered(outsider, { callId: 'call-1' });
+    await gateway.handleCallRejected(outsider, { callId: 'call-1', reason: 'declined' });
+    await gateway.handleCallEnded(outsider, { callId: 'call-1' });
 
     expect(emitted).toHaveLength(0);
     // The room must survive: an outsider cannot tear down someone else's call.
     expect((gateway as any).callRooms.has('call-1')).toBe(true);
   });
 
-  it('rejects a call from the caller side too, since answering belongs to the callee', () => {
+  it('rejects a call from the caller side too, since answering belongs to the callee', async () => {
     const { gateway, emitted } = createGateway();
     const caller = connect(gateway, 'socket-caller', 'caller-1');
     connect(gateway, 'socket-callee', 'callee-1');
-    startCall(gateway, caller, 'call-1', 'callee-1');
+    await startCall(gateway, caller, 'call-1', 'callee-1');
     emitted.length = 0;
 
-    gateway.handleCallRejected(caller, { callId: 'call-1' });
+    await gateway.handleCallRejected(caller, { callId: 'call-1' });
 
     expect(emitted).toHaveLength(0);
     expect((gateway as any).callRooms.has('call-1')).toBe(true);
   });
 
-  it('lets either participant end the call and notifies only the other side', () => {
-    const { gateway, emitted } = createGateway();
+  it('lets either participant end the call and notifies only the other side', async () => {
+    const { gateway, emitted, callStore } = createGateway();
     const caller = connect(gateway, 'socket-caller', 'caller-1');
     const callee = connect(gateway, 'socket-callee', 'callee-1');
-    startCall(gateway, caller, 'call-1', 'callee-1');
-    gateway.handleCallAnswered(callee, { callId: 'call-1' });
+    await startCall(gateway, caller, 'call-1', 'callee-1');
+    await gateway.handleCallAnswered(callee, { callId: 'call-1' });
     emitted.length = 0;
 
-    gateway.handleCallEnded(callee, { callId: 'call-1' });
+    await gateway.handleCallEnded(callee, { callId: 'call-1' });
 
     expect(emitted).toEqual([
       { socketId: 'socket-caller', event: 'call.ended', data: { callId: 'call-1' } },
     ]);
     expect((gateway as any).callRooms.has('call-1')).toBe(false);
+    expect(callStore.sessions[0]).toMatchObject({ status: 'ended', endReason: 'ended' });
   });
 
-  it('relays SDP and ICE between the participants of the call', () => {
+  it('relays SDP and ICE between the participants of the call', async () => {
     const { gateway, emitted } = createGateway();
     const caller = connect(gateway, 'socket-caller', 'caller-1');
     const callee = connect(gateway, 'socket-callee', 'callee-1');
-    startCall(gateway, caller, 'call-1', 'callee-1');
+    await startCall(gateway, caller, 'call-1', 'callee-1');
     emitted.length = 0;
 
     gateway.handleSdpOffer(caller, {
@@ -202,13 +401,13 @@ describe('CallsGateway authorization', () => {
     ]);
   });
 
-  it('drops signalling from a non-participant or aimed at someone outside the call', () => {
+  it('drops signalling from a non-participant or aimed at someone outside the call', async () => {
     const { gateway, emitted } = createGateway();
     const caller = connect(gateway, 'socket-caller', 'caller-1');
     connect(gateway, 'socket-callee', 'callee-1');
     connect(gateway, 'socket-outsider', 'outsider-1');
     connect(gateway, 'socket-bystander', 'bystander-1');
-    startCall(gateway, caller, 'call-1', 'callee-1');
+    await startCall(gateway, caller, 'call-1', 'callee-1');
     emitted.length = 0;
 
     // Non-participant pushing an offer into someone else's call.

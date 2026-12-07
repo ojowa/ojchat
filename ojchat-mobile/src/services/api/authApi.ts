@@ -40,8 +40,21 @@ export const authApi = {
     return response.data as ApiResponse<AuthTokens>;
   },
 
-  async logout(userId: string) {
-    const response = await apiClient.post(ENDPOINTS.AUTH.LOGOUT, { userId });
+  async logout(
+    sessionId: string | null,
+    refreshToken: string | null,
+    accessToken: string | null,
+  ) {
+    const response = await apiClient.post(
+      ENDPOINTS.AUTH.LOGOUT,
+      {
+        sessionId: sessionId || undefined,
+        refreshToken: sessionId ? undefined : refreshToken || undefined,
+      },
+      {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      },
+    );
     return response.data;
   },
 

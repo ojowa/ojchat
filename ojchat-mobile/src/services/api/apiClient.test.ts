@@ -47,6 +47,29 @@ describe('apiClient multipart requests', () => {
     expect(requestData).toBe(formData);
     expect(contentType).toBe(false);
   });
+
+  it('preserves an explicitly captured authorization token', async () => {
+    useAppStore.getState().token = 'current-account-token';
+    let authorization: unknown;
+    const adapter: AxiosAdapter = async (config) => {
+      authorization = config.headers.Authorization;
+      return {
+        data: {},
+        status: 200,
+        statusText: 'OK',
+        headers: {},
+        config,
+      };
+    };
+
+    await apiClient.post('/auth/logout', {}, {
+      baseURL: 'https://api.example.test/v1',
+      headers: { Authorization: 'Bearer captured-account-token' },
+      adapter,
+    });
+
+    expect(authorization).toBe('Bearer captured-account-token');
+  });
 });
 
 describe('apiClient token refresh', () => {

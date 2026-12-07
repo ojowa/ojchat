@@ -56,7 +56,7 @@ const SectionHeader: React.FC<{ title: string }> = ({ title }) => (
 const SettingsScreen: React.FC = () => {
   const navigation = useNavigation<NativeStackNavigationProp<any>>();
   const queryClient = useQueryClient();
-  const { logout: authLogout } = useAuth();
+  const { logout: authLogout, logoutLoading } = useAuth();
   const [exporting, setExporting] = useState(false);
   const [deleteModalVisible, setDeleteModalVisible] = useState(false);
   const [deletePassword, setDeletePassword] = useState('');
@@ -270,8 +270,14 @@ const SettingsScreen: React.FC = () => {
           />
         </View>
 
-        <TouchableOpacity style={styles.logoutButton} onPress={handleLogout}>
-          <Text style={styles.logoutButtonText}>Logout</Text>
+        <TouchableOpacity
+          style={styles.logoutButton}
+          onPress={handleLogout}
+          disabled={logoutLoading}
+        >
+          <Text style={styles.logoutButtonText}>
+            {logoutLoading ? 'Logging out...' : 'Logout'}
+          </Text>
         </TouchableOpacity>
 
         <View style={styles.bottomSpacer} />

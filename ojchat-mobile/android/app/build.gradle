@@ -2,6 +2,11 @@ apply plugin: "com.android.application"
 apply plugin: "org.jetbrains.kotlin.android"
 apply plugin: "com.facebook.react"
 
+def googleServicesFile = file("google-services.json")
+if (googleServicesFile.exists()) {
+    apply plugin: "com.google.gms.google-services"
+}
+
 /**
  * This is the configuration block to customize your React Native Android app.
  * By default you don't need to apply any configuration, just uncomment the lines you need.
@@ -130,14 +135,10 @@ android {
         }
     }
 
-    // Rename APK output from ojchat-release.apk to ojchat-release.apk (and ojchat-debug.apk)
+    // Keep a stable APK name across supported Gradle and Android Gradle Plugin versions.
     applicationVariants.all { variant ->
         variant.outputs.all { output ->
-            def outputFile = output.outputFile
-            if (outputFile != null && outputFile.name.endsWith('.apk')) {
-                def fileName = "ojchat-${variant.buildType.name}.apk"
-                output.outputFile = new File(outputFile.parent, fileName)
-            }
+            output.outputFileName = "ojchat-${variant.buildType.name}.apk"
         }
     }
 }

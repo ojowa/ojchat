@@ -7,16 +7,28 @@ import {
   MessageBody,
   ConnectedSocket,
 } from '@nestjs/websockets';
+import { Ack } from '@nestjs/websockets/decorators/ack.decorator';
 import { Logger } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
 import { Server, Socket } from 'socket.io';
+import { EventEmitter2 } from '@nestjs/event-emitter';
+import { In, Repository } from 'typeorm';
+import { CallSession } from '@app/common/entities';
 import { authenticateSocket } from '../../gateway/socket-auth';
+
+const CALL_RING_TIMEOUT_MS = 30_000;
 
 interface CallRoom {
   callId: string;
   callerId: string;
   calleeId: string;
-  callerSocketId: string;
+  callType: string;
+  conversationId?: string;
+  callerSocketId?: string;
   calleeSocketId?: string;
+  connectedAt?: Date;
+  expiresAt: number;
+  timeout?: ReturnType<typeof setTimeout>;
 }
 
 @WebSocketGateway({ cors: { origin: '*' }, namespace: '/calls' })
@@ -26,7 +38,12 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   private userSockets = new Map<string, Set<string>>(); // userId -> Set<socketId>
   private callRooms = new Map<string, CallRoom>();
 
-  handleConnection(client: Socket) {
+  constructor(
+    @InjectRepository(CallSession) private readonly callRepository: Repository<CallSession>,
+    private readonly eventEmitter?: EventEmitter2,
+  ) {}
+
+  async handleConnection(client: Socket) {
     // Identity comes from a verified JWT only. The previous implementation
     // trusted `handshake.query.userId` unconditionally, so anyone could
     // register as any user (and receive their calls) — the same spoofing
@@ -42,7 +59,130 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     sockets.add(client.id);
     this.userSockets.set(auth.userId, sockets);
     client.data.userId = auth.userId;
+
+    try {
+      await this.restoreRingingCalls(auth.userId, client);
+    } catch (error) {
+      this.logger.error(
+        `Failed to restore ringing calls for user ${auth.userId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
     this.logger.log(`Client connected: ${client.id} (user: ${auth.userId})`);
+  }
+
+  private async restoreRingingCalls(userId: string, client: Socket): Promise<void> {
+    const calls = await this.callRepository.find({
+      where: [
+        { callerId: userId, status: 'ringing' },
+        { calleeId: userId, status: 'ringing' },
+      ],
+      order: { startedAt: 'ASC' },
+    });
+
+    for (const call of calls) {
+      const startedAt = new Date(call.startedAt).getTime();
+      if (!Number.isFinite(startedAt) || startedAt + CALL_RING_TIMEOUT_MS <= Date.now()) {
+        const endedAt = new Date();
+        const result = await this.callRepository.update(
+          { id: call.id, status: 'ringing' },
+          { status: 'ended', endedAt, endReason: 'timeout' },
+        );
+        if (result.affected !== 0) {
+          this.sendToUser(call.callerId, 'call.ended', { callId: call.id, reason: 'timeout' });
+          this.sendToUser(call.calleeId, 'call.ended', { callId: call.id, reason: 'timeout' });
+        }
+        continue;
+      }
+
+      const room = this.getOrCreateRoom(call, startedAt);
+      if (userId === room.callerId) {
+        room.callerSocketId = client.id;
+        client.join(room.callId);
+      }
+      if (userId === room.calleeId) {
+        room.calleeSocketId = client.id;
+        client.join(room.callId);
+        this.server.to(client.id).emit('call.ringing', {
+          callId: room.callId,
+          callerId: room.callerId,
+          callType: room.callType,
+          conversationId: room.conversationId,
+        });
+      }
+    }
+  }
+
+  private getOrCreateRoom(call: CallSession, startedAt = new Date(call.startedAt).getTime()) {
+    const existing = this.callRooms.get(call.id);
+    if (existing) return existing;
+
+    const room: CallRoom = {
+      callId: call.id,
+      callerId: call.callerId,
+      calleeId: call.calleeId,
+      callType: call.callType,
+      conversationId: call.conversationId,
+      expiresAt: startedAt + CALL_RING_TIMEOUT_MS,
+    };
+    this.callRooms.set(call.id, room);
+    this.scheduleRingTimeout(room);
+    return room;
+  }
+
+  private scheduleRingTimeout(room: CallRoom): void {
+    room.timeout = setTimeout(
+      () => {
+        this.expireCall(room).catch((error) =>
+          this.logger.error(
+            `Unexpected timeout cleanup failure for call ${room.callId}`,
+            error instanceof Error ? error.stack : String(error),
+          ),
+        );
+      },
+      Math.max(0, room.expiresAt - Date.now()),
+    );
+    (room.timeout as NodeJS.Timeout).unref?.();
+  }
+
+  private async expireCall(room: CallRoom): Promise<void> {
+    let result: { affected?: number } | undefined;
+    try {
+      result = await this.callRepository.update(
+        { id: room.callId, status: 'ringing' },
+        { status: 'ended', endedAt: new Date(), endReason: 'timeout' },
+      );
+    } catch (error) {
+      this.logger.error(
+        `Failed to persist timeout for call ${room.callId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
+
+    if (result?.affected === 0) {
+      try {
+        const call = await this.callRepository.findOne({ where: { id: room.callId } });
+        if (call?.status === 'active') {
+          room.connectedAt = call.connectedAt ?? new Date();
+          room.timeout = undefined;
+          return;
+        }
+      } catch (error) {
+        this.logger.error(
+          `Failed to verify timed-out call ${room.callId}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+      }
+    }
+
+    this.removeRoom(room);
+    this.sendToUser(room.callerId, 'call.ended', { callId: room.callId, reason: 'timeout' });
+    this.sendToUser(room.calleeId, 'call.ended', { callId: room.callId, reason: 'timeout' });
+  }
+
+  private removeRoom(room: CallRoom): void {
+    if (room.timeout) clearTimeout(room.timeout);
+    if (this.callRooms.get(room.callId) === room) this.callRooms.delete(room.callId);
   }
 
   handleDisconnect(client: Socket) {
@@ -96,22 +236,119 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('call.initiated')
-  handleCallInitiated(
+  async handleCallInitiated(
     @ConnectedSocket() client: Socket,
     @MessageBody()
     data: { callId: string; calleeId: string; callType: string; conversationId?: string },
+    @Ack()
+    acknowledge?: (response: { ok: boolean; callId: string }) => void,
   ) {
     const callerId = client.data.userId as string | undefined;
-    if (!callerId) return;
+    if (!callerId) {
+      acknowledge?.({ ok: false, callId: data.callId });
+      return;
+    }
 
-    const room: CallRoom = {
-      callId: data.callId,
+    if (
+      typeof data.callId !== 'string' ||
+      !data.callId ||
+      typeof data.calleeId !== 'string' ||
+      !data.calleeId ||
+      data.calleeId === callerId ||
+      !['audio', 'video'].includes(data.callType)
+    ) {
+      acknowledge?.({ ok: false, callId: data.callId });
+      return;
+    }
+
+    let existing: CallSession | null;
+    try {
+      existing = await this.callRepository.findOne({ where: { id: data.callId } });
+    } catch (error) {
+      this.logger.error(
+        `Failed to check persisted call ${data.callId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      acknowledge?.({ ok: false, callId: data.callId });
+      return;
+    }
+
+    if (existing) {
+      const sameCall =
+        existing.callerId === callerId &&
+        existing.calleeId === data.calleeId &&
+        existing.callType === data.callType &&
+        existing.status === 'ringing';
+      const startedAt = new Date(existing.startedAt).getTime();
+      if (!sameCall) {
+        acknowledge?.({ ok: false, callId: data.callId });
+        return;
+      }
+      if (!Number.isFinite(startedAt) || startedAt + CALL_RING_TIMEOUT_MS <= Date.now()) {
+        try {
+          const result = await this.callRepository.update(
+            { id: data.callId, status: 'ringing' },
+            { status: 'ended', endedAt: new Date(), endReason: 'timeout' },
+          );
+          if (result.affected !== 0) {
+            const expiredRoom = this.callRooms.get(data.callId);
+            if (expiredRoom) this.removeRoom(expiredRoom);
+            this.sendToUser(data.calleeId, 'call.ended', {
+              callId: data.callId,
+              reason: 'timeout',
+            });
+          }
+        } catch (error) {
+          this.logger.error(
+            `Failed to expire persisted call ${data.callId}`,
+            error instanceof Error ? error.stack : String(error),
+          );
+        }
+        acknowledge?.({ ok: false, callId: data.callId });
+        return;
+      }
+
+      const alreadyKnown = this.callRooms.has(data.callId);
+      const room = this.getOrCreateRoom(existing, startedAt);
+      room.callerSocketId = client.id;
+      client.join(data.callId);
+      acknowledge?.({ ok: true, callId: data.callId });
+      if (!alreadyKnown) {
+        this.sendToUser(room.calleeId, 'call.ringing', {
+          callId: room.callId,
+          callerId: room.callerId,
+          callType: room.callType,
+          conversationId: room.conversationId,
+        });
+      }
+      return;
+    }
+
+    const startedAt = new Date();
+    const session = this.callRepository.create({
+      id: data.callId,
       callerId,
       calleeId: data.calleeId,
-      callerSocketId: client.id,
-    };
-    this.callRooms.set(data.callId, room);
+      callType: data.callType,
+      status: 'ringing',
+      conversationId: data.conversationId,
+      startedAt,
+    });
+    try {
+      await this.callRepository.insert(session);
+    } catch (error) {
+      this.logger.error(
+        `Failed to persist call ${data.callId} before ringing`,
+        error instanceof Error ? error.stack : String(error),
+      );
+      acknowledge?.({ ok: false, callId: data.callId });
+      return;
+    }
 
+    const room = this.getOrCreateRoom(session, startedAt.getTime());
+    room.callerSocketId = client.id;
+    client.join(data.callId);
+    acknowledge?.({ ok: true, callId: data.callId });
     this.sendToUser(data.calleeId, 'call.ringing', {
       callId: data.callId,
       callerId,
@@ -119,16 +356,61 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       conversationId: data.conversationId,
     });
 
-    client.join(data.callId);
+    try {
+      this.eventEmitter?.emit('notification.send', {
+        userId: data.calleeId,
+        type: 'incoming_call',
+        title: 'Incoming Call',
+        body: data.callType === 'video' ? 'Incoming video call' : 'Incoming voice call',
+        data: {
+          callId: data.callId,
+          callerId,
+          callType: data.callType,
+          conversationId: data.conversationId,
+        },
+      });
+    } catch (error) {
+      this.logger.error(
+        `Failed to dispatch incoming-call notification for ${data.callId}`,
+        error instanceof Error ? error.stack : String(error),
+      );
+    }
     this.logger.log(`Call initiated: ${data.callId} from ${callerId} to ${data.calleeId}`);
   }
 
   @SubscribeMessage('call.answered')
-  handleCallAnswered(@ConnectedSocket() client: Socket, @MessageBody() data: { callId: string }) {
+  async handleCallAnswered(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { callId: string },
+  ) {
     // Only the callee may answer, and only for a call they are actually part
     // of — a guessed callId alone is not authorization.
     const room = this.getRoomAsCallee(client, data.callId);
     if (room) {
+      const connectedAt = new Date();
+      let result: { affected?: number };
+      try {
+        result = await this.callRepository.update(
+          { id: data.callId, status: 'ringing' },
+          { status: 'active', connectedAt },
+        );
+      } catch (error) {
+        this.logger.error(
+          `Failed to persist answer for call ${data.callId}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        return;
+      }
+      if (result.affected === 0) {
+        const existing = await this.callRepository.findOne({ where: { id: data.callId } });
+        if (existing?.status !== 'active') {
+          this.removeRoom(room);
+          return;
+        }
+      }
+      if (room.timeout) clearTimeout(room.timeout);
+      room.timeout = undefined;
+      room.connectedAt = connectedAt;
       room.calleeSocketId = client.id;
       client.join(data.callId);
 
@@ -139,35 +421,80 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
   }
 
   @SubscribeMessage('call.rejected')
-  handleCallRejected(
+  async handleCallRejected(
     @ConnectedSocket() client: Socket,
     @MessageBody() data: { callId: string; reason?: string },
   ) {
     const room = this.getRoomAsCallee(client, data.callId);
     if (room) {
+      let result: { affected?: number };
+      try {
+        result = await this.callRepository.update(
+          { id: data.callId, status: 'ringing' },
+          {
+            status: 'rejected',
+            endedAt: new Date(),
+            endReason: data.reason || 'rejected',
+          },
+        );
+      } catch (error) {
+        this.logger.error(
+          `Failed to persist rejection for call ${data.callId}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        return;
+      }
+      if (result.affected === 0) {
+        this.removeRoom(room);
+        return;
+      }
       if (room.callerSocketId) {
         this.server.to(room.callerSocketId).emit('call.rejected', {
           callId: data.callId,
           reason: data.reason,
         });
       }
-      this.callRooms.delete(data.callId);
+      this.removeRoom(room);
     }
   }
 
   @SubscribeMessage('call.ended')
-  handleCallEnded(@ConnectedSocket() client: Socket, @MessageBody() data: { callId: string }) {
+  async handleCallEnded(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: { callId: string },
+  ) {
     // Either participant may hang up, but nobody else can end a call by
     // guessing its id.
     const room = this.getRoomAsParticipant(client, data.callId);
     if (room) {
+      const endedAt = new Date();
+      const duration = room.connectedAt
+        ? Math.floor((endedAt.getTime() - room.connectedAt.getTime()) / 1000)
+        : 0;
+      let result: { affected?: number };
+      try {
+        result = await this.callRepository.update(
+          { id: data.callId, status: In(['ringing', 'active']) },
+          { status: 'ended', endedAt, duration, endReason: 'ended' },
+        );
+      } catch (error) {
+        this.logger.error(
+          `Failed to persist end of call ${data.callId}`,
+          error instanceof Error ? error.stack : String(error),
+        );
+        return;
+      }
+      if (result.affected === 0) {
+        this.removeRoom(room);
+        return;
+      }
       if (room.callerSocketId && room.callerSocketId !== client.id) {
         this.server.to(room.callerSocketId).emit('call.ended', { callId: data.callId });
       }
       if (room.calleeSocketId && room.calleeSocketId !== client.id) {
         this.server.to(room.calleeSocketId).emit('call.ended', { callId: data.callId });
       }
-      this.callRooms.delete(data.callId);
+      this.removeRoom(room);
     }
   }
 

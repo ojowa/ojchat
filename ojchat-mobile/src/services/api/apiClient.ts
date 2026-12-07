@@ -35,7 +35,7 @@ apiClient.interceptors.request.use(
       config.headers.setContentType(false);
     }
     const { token } = useAppStore.getState();
-    if (token) {
+    if (token && !config.headers.Authorization) {
       config.headers.Authorization = `Bearer ${token}`;
     }
     return config;

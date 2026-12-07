@@ -1,5 +1,7 @@
 import notifee, {
   AndroidImportance,
+  AndroidCategory,
+  AndroidVisibility,
   AuthorizationStatus,
   EventType,
   type Event,
@@ -10,7 +12,9 @@ import { ENDPOINTS } from '../constants/endpoints';
 import { useAppStore } from '../store';
 import { secureStorage } from '../services/storage/secureStorage';
 import { randomUUID } from '../services/crypto/aesCrypto';
-import { getPushToken } from './pushTokenProvider';
+import { getPushToken, getInitialPushMessage } from './pushTokenProvider';
+import SocketManager from '../socket/SocketManager';
+import { logger } from '../utils/logger';
 
 type NotificationData = Record<string, string | object | number>;
 type NotificationNavigationCallback = (screen: string, params?: Record<string, any>) => void;
@@ -34,6 +38,8 @@ export class NotificationManager {
   private static instance: NotificationManager;
   private pushToken: string | null = null;
   private unsubscribeForeground: (() => void) | null = null;
+  private unsubscribeTokenRefresh: (() => void) | null = null;
+  private unsubscribeMessage: (() => void) | null = null;
   private navigationCallback: NotificationNavigationCallback | null = null;
   private pendingNavigationData: NotificationData | null = null;
   private deviceId: string | null = null;
@@ -72,10 +78,30 @@ export class NotificationManager {
         this.handleNotificationResponse(initial.notification.data);
       }
 
-      this.pushToken = await this.registerForPushNotificationsAsync();
+      const initialPush = await getInitialPushMessage();
+      if (initialPush) this.handleNotificationResponse(initialPush);
+
+      if (useAppStore.getState().isAuthenticated) {
+        await this.registerForAuthenticatedSession();
+      }
+    } catch (error) {
+      logger.warn('Notification initialization failed', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  async registerForAuthenticatedSession(): Promise<void> {
+    try {
+      if (!this.pushToken) {
+        this.pushToken = await this.registerForPushNotificationsAsync();
+      }
       if (this.pushToken) await this.registerTokenWithBackend(this.pushToken);
-    } catch (error: any) {
-      // Silent failure — push notifications are non-critical
+      this.registerPushTokenListener();
+    } catch (error) {
+      logger.warn('Push registration after sign-in failed', {
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 
@@ -85,6 +111,14 @@ export class NotificationManager {
       const data = event.detail.notification?.data;
       if (!data) return;
       if (event.type === EventType.PRESS || event.type === EventType.ACTION_PRESS) {
+        if (event.detail.pressAction?.id === 'accept_call') {
+          this.handleIncomingCallAction(data, 'accept');
+          return;
+        }
+        if (event.detail.pressAction?.id === 'decline_call') {
+          this.handleIncomingCallAction(data, 'decline');
+          return;
+        }
         this.handleNotificationResponse(data);
       } else if (event.type === EventType.DELIVERED) {
         this.handleNotificationReceived(data);
@@ -99,6 +133,14 @@ export class NotificationManager {
       const data = event.detail.notification?.data;
       if (!data) return;
       if (event.type === EventType.PRESS || event.type === EventType.ACTION_PRESS) {
+        if (event.detail.pressAction?.id === 'accept_call') {
+          this.handleIncomingCallAction(data, 'accept');
+          return;
+        }
+        if (event.detail.pressAction?.id === 'decline_call') {
+          this.handleIncomingCallAction(data, 'decline');
+          return;
+        }
         this.handleNotificationResponse(data);
       } else if (event.type === EventType.DELIVERED) {
         this.handleNotificationReceived(data);
@@ -131,9 +173,54 @@ export class NotificationManager {
         platform: Platform.OS,
         deviceId: await this.getDeviceId(),
       });
-    } catch {
-      // Token registration failure is non-critical
+    } catch (error) {
+      logger.warn('Push token registration failed', {
+        message: error instanceof Error ? error.message : String(error),
+      });
     }
+  }
+
+  private registerPushTokenListener(): void {
+    if (this.unsubscribeTokenRefresh || this.unsubscribeMessage) return;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      const messaging = require('@react-native-firebase/messaging');
+      this.unsubscribeTokenRefresh = messaging().onTokenRefresh(async (token: string) => {
+        this.pushToken = token;
+        await this.registerTokenWithBackend(token);
+      });
+      this.unsubscribeMessage = messaging().onMessage(async (remoteMessage: any) => {
+        const data = remoteMessage?.data;
+        if (String(data?.type ?? '') !== 'incoming_call') return;
+        await this.displayIncomingCallNotification(data);
+      });
+    } catch (error) {
+      logger.warn('Push message listeners could not be registered', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  private async displayIncomingCallNotification(data: NotificationData): Promise<void> {
+    await notifee.displayNotification({
+      id: String(data.callId ?? ''),
+      title: 'Incoming Call',
+      body: data.callType === 'video' ? 'Incoming video call' : 'Incoming voice call',
+      data,
+      android: {
+        channelId: 'calls',
+        importance: AndroidImportance.HIGH,
+        category: AndroidCategory.CALL,
+        visibility: AndroidVisibility.PUBLIC,
+        ongoing: true,
+        autoCancel: false,
+        pressAction: { id: 'default' },
+        actions: [
+          { title: 'Accept', pressAction: { id: 'accept_call' } },
+          { title: 'Decline', pressAction: { id: 'decline_call' } },
+        ],
+      },
+    });
   }
 
   private async getDeviceId(): Promise<string> {
@@ -196,6 +283,28 @@ export class NotificationManager {
     this.dispatchNavigation(data);
   };
 
+  private handleIncomingCallAction(
+    data: NotificationData,
+    action: 'accept' | 'decline',
+  ): void {
+    const callId = String(data.callId ?? '');
+    if (!callId) return;
+    const socketManager = SocketManager.getInstance();
+    if (action === 'decline') {
+      socketManager.rejectCall(callId, 'declined');
+      socketManager.getCallHandler().clearPendingCall(callId, 'rejected');
+      void notifee.cancelNotification(callId);
+      return;
+    }
+
+    socketManager.getCallHandler().prepareIncomingCall({
+      callId,
+      callerId: String(data.callerId ?? ''),
+      conversationId: data.conversationId ? String(data.conversationId) : undefined,
+      callType: data.callType === 'video' ? 'video' : 'audio',
+    });
+  }
+
   /**
    * Routes a tapped notification to a real screen name (the historical
    * 'Chat'/'Likes' names do not exist — audit C5 #3). The backend pushes
@@ -222,11 +331,17 @@ export class NotificationManager {
         break;
       case 'call':
       case 'incoming_call':
+        SocketManager.getInstance().getCallHandler().prepareIncomingCall({
+          callId: String(data.callId ?? ''),
+          callerId: String(data.callerId ?? ''),
+          conversationId: data.conversationId ? String(data.conversationId) : undefined,
+          callType: data.callType === 'video' ? 'video' : 'audio',
+        });
         callback('IncomingCall', {
           callId: data.callId,
           callerId: data.callerId,
           callerName: data.callerName,
-          callType: data.callType === 'video' ? 'video' : 'voice',
+          callType: data.callType === 'video' ? 'video' : 'audio',
           conversationId: data.conversationId,
         });
         break;
@@ -244,8 +359,42 @@ export class NotificationManager {
     await notifee.setBadgeCount(count);
   }
 
+  async unregisterPushToken(accessToken?: string | null): Promise<void> {
+    const token = this.pushToken;
+    if (!token) return;
+    try {
+      await apiClient.delete(ENDPOINTS.NOTIFICATIONS.UNREGISTER(token), {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined,
+      });
+    } catch (error) {
+      logger.warn('Push token revocation failed during logout', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      this.pushToken = null;
+    }
+  }
+
+  async logout(accessToken?: string | null): Promise<void> {
+    this.unsubscribeForeground?.();
+    this.unsubscribeForeground = null;
+    this.unsubscribeTokenRefresh?.();
+    this.unsubscribeTokenRefresh = null;
+    this.unsubscribeMessage?.();
+    this.unsubscribeMessage = null;
+    this.pendingNavigationData = null;
+    await Promise.all([
+      this.unregisterPushToken(accessToken),
+      notifee.cancelAllNotifications(),
+    ]);
+  }
+
   destroy(): void {
     this.unsubscribeForeground?.();
     this.unsubscribeForeground = null;
+    this.unsubscribeTokenRefresh?.();
+    this.unsubscribeTokenRefresh = null;
+    this.unsubscribeMessage?.();
+    this.unsubscribeMessage = null;
   }
 }
