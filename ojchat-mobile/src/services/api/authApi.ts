@@ -1,7 +1,7 @@
 import { apiClient } from './apiClient';
 import { ENDPOINTS } from '../../constants/endpoints';
 import { ApiResponse } from '../../types/api';
-import { LoginResponse, User, AuthTokens } from '../../types/auth';
+import { LoginResponse, AuthTokens } from '../../types/auth';
 
 export const authApi = {
   async register(data: {
@@ -50,8 +50,12 @@ export const authApi = {
     return response.data;
   },
 
-  async resetPassword(token: string, newPassword: string) {
-    const response = await apiClient.post(ENDPOINTS.AUTH.RESET_PASSWORD, { token, newPassword });
+  async resetPassword(userId: string, token: string, newPassword: string) {
+    const response = await apiClient.post(ENDPOINTS.AUTH.RESET_PASSWORD, {
+      userId,
+      token,
+      newPassword,
+    });
     return response.data;
   },
 

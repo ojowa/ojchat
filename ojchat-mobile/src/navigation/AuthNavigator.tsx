@@ -8,8 +8,9 @@ import { RegisterScreen } from '../screens/auth/RegisterScreen';
 import { OTPVerificationScreen } from '../screens/auth/OTPVerificationScreen';
 import { TwoFactorVerifyScreen } from '../screens/auth/TwoFactorVerifyScreen';
 import { ForgotPasswordScreen } from '../screens/auth/ForgotPasswordScreen';
+import type { AuthStackParamList } from './types';
 
-const Stack = createNativeStackNavigator();
+const Stack = createNativeStackNavigator<AuthStackParamList>();
 
 export const AuthNavigator: React.FC = () => (
   <Stack.Navigator screenOptions={{ headerShown: false }} initialRouteName="Splash">

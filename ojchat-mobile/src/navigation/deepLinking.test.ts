@@ -13,6 +13,13 @@ const routeNames = (state: any, depth = 0): string[] => {
 };
 
 describe('linking config', () => {
+  it('parses a password reset deep link', () => {
+    const userId = '00000000-0000-4000-8000-000000000001';
+    const state = getStateFromPath(`/reset-password/${userId}/secure-token`, { screens });
+    expect(routeNames(state)).toEqual(['ResetPassword']);
+    expect(state!.routes[0].params).toEqual({ userId, token: 'secure-token' });
+  });
+
   it('parses a conversation deep link', () => {
     const state = getStateFromPath('/chat/abc-123', { screens });
     expect(routeNames(state)).toEqual(['Conversation']);

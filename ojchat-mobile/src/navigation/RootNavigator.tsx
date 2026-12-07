@@ -8,6 +8,7 @@ import { useAppStore } from '../store';
 import type { RootStackParamList } from './types';
 import { linking, resolveRoute } from './deepLinking';
 import { AuthNavigator } from './AuthNavigator';
+import { ResetPasswordScreen } from '../screens/auth/ResetPasswordScreen';
 import { MainTabNavigator } from './MainTabNavigator';
 import { ConversationScreen } from '../screens/chat/ConversationScreen';
 import { EditProfileScreen } from '../screens/profile/EditProfileScreen';
@@ -113,6 +114,7 @@ export const RootNavigator: React.FC = () => {
 
       if (!isAuthenticatedRef.current) {
         const route = navigationRef.getCurrentRoute();
+        if (route?.name === 'ResetPassword') return;
         if (captureRoute && route && route.name !== 'Auth' && !pendingRouteRef.current) {
           pendingRouteRef.current = {
             screen: route.name,
@@ -214,6 +216,7 @@ export const RootNavigator: React.FC = () => {
         initialRouteName={isAuthenticated ? 'Main' : 'Auth'}
       >
         <Stack.Screen name="Auth" component={AuthNavigator} />
+        <Stack.Screen name="ResetPassword" component={ResetPasswordScreen} />
         <Stack.Screen name="Main" component={MainTabNavigator} />
         {/* Chat */}
         <Stack.Screen

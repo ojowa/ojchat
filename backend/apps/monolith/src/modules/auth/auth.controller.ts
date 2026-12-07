@@ -1,5 +1,6 @@
 import { Controller, Get, Post, Delete, Body, Param, Req, Headers } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { AuthService } from './auth.service';
 import {
@@ -94,6 +95,7 @@ export class AuthController {
   }
 
   @Post('password/forgot')
+  @Throttle({ default: { limit: 3, ttl: 15 * 60 * 1000 } })
   @ApiOperation({ summary: 'Request password reset' })
   forgotPassword(@Body() body: PasswordForgotDto) {
     return this.authService.forgotPassword(body);

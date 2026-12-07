@@ -1,10 +1,11 @@
-import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { BottomTabScreenProps } from '@react-navigation/bottom-tabs';
 import type { CompositeScreenProps, NavigatorScreenParams } from '@react-navigation/native';
+import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 
 export type RootStackParamList = {
-  Auth: undefined;
+  Auth: NavigatorScreenParams<AuthStackParamList> | undefined;
   Main: NavigatorScreenParams<MainTabParamList> | undefined;
+  ResetPassword: { userId: string; token: string };
   Conversation: {
     conversationId?: string;
     /** Absent for deep links that only know the conversation id. */
@@ -71,6 +72,17 @@ export type RootStackParamList = {
     matchedUser: { userId: string; fullName: string; avatar?: string };
     conversationId?: string;
   };
+};
+
+export type AuthStackParamList = {
+  Splash: undefined;
+  Welcome: undefined;
+  Onboarding: undefined;
+  Login: undefined;
+  Register: undefined;
+  OTPVerification: undefined;
+  TwoFactorVerify: undefined;
+  ForgotPassword: undefined;
 };
 
 export type MainTabParamList = {

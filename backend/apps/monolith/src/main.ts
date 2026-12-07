@@ -28,6 +28,9 @@ export async function createApp(expressInstance?: Express): Promise<NestExpressA
       )
     : await NestFactory.create<NestExpressApplication>(MonolithModule, { logger });
 
+  // Passenger proxies requests from the local host. Trust only loopback proxies
+  // so Express can use their forwarded client IP without trusting arbitrary XFF.
+  app.set('trust proxy', 'loopback');
   app.setGlobalPrefix('v1');
 
   app.useGlobalPipes(

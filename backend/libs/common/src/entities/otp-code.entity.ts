@@ -14,7 +14,10 @@ export class OtpCode {
   @Column({ nullable: true }) userId: string;
   @Column({ nullable: true }) phone: string;
   @Column({ nullable: true }) email: string;
-  @Column() code: string;
+  // Stored value is a keyed HMAC-SHA256 digest of the code, never the raw
+  // code (see hashOtpCode in AuthService). varchar(255) holds the 64-char hex.
+  @Column()
+  code: string;
   @Column() purpose: string;
   @Column({ default: 0 }) attempts: number;
   @Column({ default: 3 }) maxAttempts: number;

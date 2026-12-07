@@ -2,6 +2,10 @@ export function isValidEmail(email: string): boolean {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 }
 
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
 export function isValidPhone(phone: string): boolean {
   return /^\+?[1-9]\d{6,14}$/.test(phone);
 }

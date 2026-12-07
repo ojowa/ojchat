@@ -6,12 +6,13 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, LessThan, MoreThan, Raw, Repository } from 'typeorm';
 import { JwtService } from '@nestjs/jwt';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import * as bcrypt from 'bcryptjs';
 import * as speakeasy from 'speakeasy';
 import * as QRCode from 'qrcode';
+import { createHash, createHmac, randomBytes } from 'crypto';
 import {
   User,
   UserRole,
@@ -22,6 +23,25 @@ import {
 } from '@app/common/entities';
 import { v4 as uuid } from 'uuid';
 import { EmailService } from './email.service';
+
+const PASSWORD_RESET_COOLDOWN_MS = 2 * 60 * 1000;
+const PASSWORD_RESET_WINDOW_MS = 60 * 60 * 1000;
+const PASSWORD_RESET_MAX_REQUESTS_PER_WINDOW = 5;
+
+// OTP codes are 6-digit, low-entropy values, so storing them raw means anyone
+// who reads the table (or a DB backup) can replay a still-valid code. They are
+// persisted as HMAC-SHA256 digests keyed with a server-side secret, mirroring
+// how passwords are stored as bcrypt hashes. Keyed hashing (rather than a
+// plain digest) also stops an offline attacker from brute-forcing all 1,000,000
+// possible codes against a leaked dump.
+let otpHashKey: string | undefined;
+function hashOtpCode(code: string): string {
+  otpHashKey ??=
+    process.env.OTP_HASH_SECRET ||
+    process.env.JWT_SECRET ||
+    randomBytes(32).toString('hex');
+  return createHmac('sha256', otpHashKey).update('otp-code:').update(String(code)).digest('hex');
+}
 
 @Injectable()
 export class AuthService {
@@ -194,7 +214,15 @@ export class AuthService {
       throw new BadRequestException('Missing required fields');
     const code = Math.floor(100000 + Math.random() * 900000).toString();
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
-    const otpData: any = { code, purpose, expiresAt, attempts: 0, maxAttempts: 3 };
+    // Only the keyed digest goes to the database; the raw code exists solely in
+    // the outbound email/SMS.
+    const otpData: any = {
+      code: hashOtpCode(code),
+      purpose,
+      expiresAt,
+      attempts: 0,
+      maxAttempts: 3,
+    };
     if (channel === 'email') otpData.email = identifier;
     else otpData.phone = identifier;
 
@@ -230,7 +258,7 @@ export class AuthService {
     if (!otp) throw new BadRequestException('No pending OTP found');
     if (otp.expiresAt < new Date()) throw new BadRequestException('OTP expired');
     if (otp.attempts >= otp.maxAttempts) throw new BadRequestException('Too many failed attempts');
-    if (otp.code !== code) {
+    if (otp.code !== hashOtpCode(code)) {
       await this.otpRepo.update(otp.id, { attempts: otp.attempts + 1 });
       throw new BadRequestException('Invalid OTP code');
     }
@@ -259,40 +287,109 @@ export class AuthService {
 
   async forgotPassword(data: any) {
     const { email } = data;
-    const user = email ? await this.userRepo.findOne({ where: { email } }) : null;
-    if (user) {
-      const code = Math.floor(100000 + Math.random() * 900000).toString();
-      const otp = this.otpRepo.create({
-        userId: user.id,
-        email,
-        code,
-        purpose: 'password_reset',
-        expiresAt: new Date(Date.now() + 15 * 60 * 1000),
-        attempts: 0,
-        maxAttempts: 5,
+    const normalizedEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    if (normalizedEmail) {
+      const resetRequest = await this.userRepo.manager.transaction(async (manager) => {
+        const user = await manager.getRepository(User).findOne({
+          where: {
+            email: Raw(
+              (columnAlias) => `LOWER(${columnAlias}) = :normalizedEmail`,
+              { normalizedEmail },
+            ),
+          },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!user) return null;
+
+        const now = new Date();
+        const cooldownStart = new Date(now.getTime() - PASSWORD_RESET_COOLDOWN_MS);
+        const windowStart = new Date(now.getTime() - PASSWORD_RESET_WINDOW_MS);
+        const otpRepo = manager.getRepository(OtpCode);
+        const recentRequest = await otpRepo.findOne({
+          where: {
+            userId: user.id,
+            purpose: 'password_reset',
+            createdAt: MoreThan(cooldownStart),
+          },
+          order: { createdAt: 'DESC' },
+        });
+        const requestCount = await otpRepo.count({
+          where: {
+            userId: user.id,
+            purpose: 'password_reset',
+            createdAt: MoreThan(windowStart),
+          },
+        });
+        if (recentRequest || requestCount >= PASSWORD_RESET_MAX_REQUESTS_PER_WINDOW) return null;
+
+        await otpRepo.delete({
+          userId: user.id,
+          purpose: 'password_reset',
+          createdAt: LessThan(windowStart),
+        });
+        await otpRepo.update(
+          { userId: user.id, purpose: 'password_reset', verifiedAt: IsNull() },
+          { verifiedAt: now },
+        );
+        const token = randomBytes(32).toString('hex');
+        const tokenHash = createHash('sha256').update(token).digest('hex');
+        const otp = otpRepo.create({
+          userId: user.id,
+          email: user.email,
+          code: tokenHash,
+          purpose: 'password_reset',
+          expiresAt: new Date(now.getTime() + 15 * 60 * 1000),
+          attempts: 0,
+          maxAttempts: 1,
+        });
+        await otpRepo.save(otp);
+        return { to: user.email, userId: user.id, token };
       });
-      await this.otpRepo.save(otp);
+
+      if (resetRequest) {
+        await this.emailService.sendPasswordResetEmail(resetRequest);
+      }
     }
     return {
-      message: 'If an account exists with this email, a reset link has been sent.',
-      emailSent: true,
+      message: 'If an account exists with this email, password reset instructions will be sent.',
     };
   }
 
   async resetPassword(data: any) {
-    const { token, newPassword } = data;
-    if (!token || !newPassword) throw new BadRequestException('Missing required fields');
+    const { userId, token, newPassword } = data;
+    if (!userId || !token || !newPassword)
+      throw new BadRequestException('Missing required fields');
     if (newPassword.length < 8)
       throw new BadRequestException('Password must be at least 8 characters');
+    const tokenHash = createHash('sha256').update(token).digest('hex');
+    const now = new Date();
     const otp = await this.otpRepo.findOne({
-      where: { code: token, purpose: 'password_reset', verifiedAt: undefined as any },
+      where: {
+        code: tokenHash,
+        userId,
+        purpose: 'password_reset',
+        verifiedAt: IsNull(),
+        expiresAt: MoreThan(now),
+        attempts: LessThan(1),
+      },
     });
-    if (!otp || otp.expiresAt < new Date())
-      throw new BadRequestException('Invalid or expired reset token');
+    if (!otp || !otp.userId) throw new BadRequestException('Invalid or expired reset token');
+    const user = await this.userRepo.findOne({ where: { id: otp.userId } });
+    if (!user) throw new BadRequestException('Invalid or expired reset token');
+    const claimed = await this.otpRepo.update(
+      {
+        id: otp.id,
+        userId,
+        verifiedAt: IsNull(),
+        expiresAt: MoreThan(now),
+        attempts: LessThan(otp.maxAttempts),
+      },
+      { verifiedAt: now, attempts: otp.attempts + 1 },
+    );
+    if (!claimed.affected) throw new BadRequestException('Invalid or expired reset token');
     const passwordHash = await bcrypt.hash(newPassword, 12);
-    await this.userRepo.update(otp.userId!, { passwordHash });
-    await this.otpRepo.update(otp.id, { verifiedAt: new Date() });
-    await this.sessionRepo.update({ userId: otp.userId!, isActive: true }, { isActive: false });
+    await this.userRepo.update(otp.userId, { passwordHash });
+    await this.sessionRepo.update({ userId: otp.userId, isActive: true }, { isActive: false });
     this.eventEmitter.emit('user.password_changed', { userId: otp.userId });
     return {
       passwordReset: true,

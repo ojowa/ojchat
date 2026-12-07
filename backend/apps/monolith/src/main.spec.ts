@@ -30,6 +30,10 @@ describe('main.ts middleware ordering', () => {
     expect(source.match(/app\.enableCors\(/g) ?? []).toHaveLength(1);
   });
 
+  it('trusts only loopback proxies for forwarded client IPs', () => {
+    expect(source).toContain("app.set('trust proxy', 'loopback')");
+  });
+
   it('allows the admin-web origin', () => {
     expect(source).toContain("'https://ojchat.vercel.app'");
   });

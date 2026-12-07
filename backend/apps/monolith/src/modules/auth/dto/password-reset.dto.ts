@@ -1,6 +1,7 @@
-import { IsString, MinLength } from 'class-validator';
+import { IsString, IsUUID, Length, Matches, MinLength } from 'class-validator';
 
 export class PasswordResetDto {
-  @IsString() token: string;
+  @IsUUID() userId: string;
+  @IsString() @Length(64, 64) @Matches(/^[a-f0-9]{64}$/) token: string;
   @IsString() @MinLength(8) newPassword: string;
 }
