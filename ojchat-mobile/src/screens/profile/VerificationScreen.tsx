@@ -298,7 +298,15 @@ export const VerificationScreen: React.FC<{ navigation: any }> = ({ navigation }
             activeOpacity={0.8}
           >
             {selfie ? (
-              <MediaImage uri={selfie} style={styles.selfiePreview} />
+              <MediaImage
+                uri={selfie}
+                style={styles.selfiePreview}
+                placeholder={
+                  <View style={[styles.selfiePreview, { backgroundColor: colors.gray100 }]}>
+                    <Ionicons name="image-outline" size={40} color={colors.gray400} />
+                  </View>
+                }
+              />
             ) : (
               <View style={styles.selfiePlaceholder}>
                 <View style={styles.cameraIconContainer}>

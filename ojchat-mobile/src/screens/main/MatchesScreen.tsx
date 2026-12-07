@@ -148,7 +148,15 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
                       activeOpacity={0.7}
                     >
                       {item.otherUser?.avatarUrl ? (
-                        <MediaImage uri={item.otherUser.avatarUrl} style={styles.avatar} />
+                        <MediaImage
+                          uri={item.otherUser.avatarUrl}
+                          style={styles.avatar}
+                          placeholder={
+                            <View style={[styles.avatar, { backgroundColor: colors.gray100 }]}>
+                              <Ionicons name="person" size={26} color={colors.gray400} />
+                            </View>
+                          }
+                        />
                       ) : (
                         <Avatar
                           uri={item.otherUser?.avatarUrl}

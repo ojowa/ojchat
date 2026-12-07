@@ -1,15 +1,16 @@
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import axios from 'axios';
 import {
+  Alert,
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
-  ImageBackground,
   useWindowDimensions,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { SOCKET_EVENTS } from '../../constants/socketEvents';
+import FastImage, { FastImageBackground } from 'react-native-fast-image';
+import { CALL_TIMEOUT_MS } from '../../constants/webrtc';
 import SocketManager from '../../socket/SocketManager';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
@@ -20,6 +21,7 @@ import Ionicons from 'react-native-vector-icons/Ionicons';
 import { ENDPOINTS } from '../../constants/endpoints';
 import { logger } from '../../utils/logger';
 import { Avatar } from '../../components/common/Avatar';
+import { MediaImage } from '../../components/common/MediaImage';
 import { getMediaSource } from '../../utils/mediaSource';
 
 interface IncomingCallScreenProps {
@@ -49,10 +51,41 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
   const { width: screenWidth } = useWindowDimensions();
   const avatarSize = Math.min(120, screenWidth * 0.3);
   const buttonSize = Math.max(44, Math.min(70, screenWidth * 0.18));
+  const callHandler = SocketManager.getInstance().getCallHandler();
+  const terminalRef = useRef(false);
+  const acceptingRef = useRef(false);
+  const [isAccepting, setIsAccepting] = useState(false);
+
+  useEffect(() => {
+    terminalRef.current = false;
+    const timeout = setTimeout(() => {
+      if (acceptingRef.current || !callId) return;
+      terminalRef.current = true;
+      callHandler.clearPendingCall(callId, 'timeout');
+      SocketManager.getInstance().rejectCall(callId, 'timeout');
+      navigation.goBack();
+    }, CALL_TIMEOUT_MS);
+
+    return () => clearTimeout(timeout);
+  }, [callId, callHandler, navigation]);
+
+  useEffect(() => {
+    const unsubscribe = navigation.addListener('beforeRemove', () => {
+      if (callId && !terminalRef.current) {
+        terminalRef.current = true;
+        callHandler.clearPendingCall(callId, 'ended');
+      }
+    });
+
+    return unsubscribe;
+  }, [callHandler, callId, navigation]);
 
   const handleDecline = () => {
+    if (terminalRef.current || !callId) return;
+    terminalRef.current = true;
+    callHandler.clearPendingCall(callId, 'rejected');
     if (callId) {
-      SocketManager.getInstance().emit(SOCKET_EVENTS.CALL_REJECTED, { callId, reason: 'declined' });
+      SocketManager.getInstance().rejectCall(callId, 'declined');
     }
     if (conversationId) {
       const label = callType === 'video' ? 'Missed video call' : 'Missed voice call';
@@ -77,96 +110,193 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
     navigation.goBack();
   };
 
-  const handleAccept = () => {
-    SocketManager.getInstance().emit(SOCKET_EVENTS.CALL_ANSWERED, { callId });
-    const params: any = { ...route?.params, isInitiator: false };
-    if (callType === 'video') {
-      navigation.replace('ActiveVideoCall', params);
-    } else {
-      navigation.replace('ActiveVoiceCall', params);
+  const handleAccept = async () => {
+    if (!callId || terminalRef.current || acceptingRef.current) return;
+    acceptingRef.current = true;
+    setIsAccepting(true);
+
+    try {
+      await callHandler.acceptIncomingCall(callId);
+      terminalRef.current = true;
+      const params: any = { ...route?.params, isInitiator: false };
+      if (callType === 'video') {
+        navigation.replace('ActiveVideoCall', params);
+      } else {
+        navigation.replace('ActiveVoiceCall', params);
+      }
+    } catch (error) {
+      const shouldShowError = !terminalRef.current;
+      terminalRef.current = true;
+      logger.warn('Failed to accept incoming call', {
+        callId,
+        message: error instanceof Error ? error.message : String(error),
+      });
+      if (shouldShowError) {
+        Alert.alert(
+          'Unable to accept call',
+          error instanceof Error ? error.message : 'Please try again later.',
+          [{ text: 'OK', onPress: () => navigation.goBack() }],
+        );
+      }
+    } finally {
+      acceptingRef.current = false;
+      setIsAccepting(false);
     }
   };
 
   return (
     <SafeAreaView style={styles.container}>
-      <ImageBackground
-        source={callerAvatar ? getMediaSource(callerAvatar, token) : undefined}
-        style={styles.background}
-        blurRadius={30}
-      >
-        <View style={styles.overlay} />
-        <View style={styles.content}>
-          <View style={styles.avatarContainer}>
-            <View
-              style={[
-                styles.avatar,
-                { width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2 },
-              ]}
-            >
-              {callerAvatar ? (
-                <ImageBackground
-                  source={getMediaSource(callerAvatar, token)}
-                  style={[styles.avatarImage, { width: avatarSize, height: avatarSize }]}
-                  imageStyle={[styles.avatarImageInner, { borderRadius: avatarSize / 2 }]}
+      {callerAvatar ? (
+        <FastImageBackground
+          source={{
+            ...getMediaSource(callerAvatar, token),
+            priority: FastImage.priority.normal,
+            cache: FastImage.cacheControl.web,
+          }}
+          style={styles.background}
+          blurRadius={30}
+        >
+          <View style={styles.overlay} />
+          <View style={styles.content}>
+            <View style={styles.avatarContainer}>
+              <View
+                style={[
+                  styles.avatar,
+                  { width: avatarSize, height: avatarSize, borderRadius: avatarSize / 2 },
+                ]}
+              >
+                <MediaImage
+                  uri={callerAvatar}
+                  style={[
+                    styles.avatarImage,
+                    { width: avatarSize, height: avatarSize },
+                  ]}
+                  placeholder={
+                    <View
+                      style={[
+                        { width: avatarSize, height: avatarSize, backgroundColor: colors.gray600 },
+                      ]}
+                    >
+                      <Ionicons name="person" size={Math.round(avatarSize * 0.4)} color={colors.gray400} />
+                    </View>
+                  }
                 />
-              ) : (
-                <Avatar uri={callerAvatar} size={avatarSize} name={callerName} />
-              )}
+              </View>
+            </View>
+
+            <Text style={styles.callerName}>{callerName}</Text>
+            <Text style={styles.callType}>{callType === 'video' ? 'Video Call' : 'Voice Call'}</Text>
+
+            <View style={styles.actions}>
+              <TouchableOpacity
+                style={styles.declineButton}
+                onPress={handleDecline}
+                disabled={isAccepting}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Decline incoming call"
+              >
+                <View
+                  style={[
+                    styles.actionIcon,
+                    {
+                      backgroundColor: colors.error,
+                      width: buttonSize,
+                      height: buttonSize,
+                      borderRadius: buttonSize / 2,
+                    },
+                  ]}
+                >
+                  <Ionicons name="close" size={28} color={colors.white} />
+                </View>
+                <Text style={styles.actionLabel}>Decline</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.acceptButton}
+                onPress={handleAccept}
+                disabled={isAccepting}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Accept incoming call"
+              >
+                <View
+                  style={[
+                    styles.actionIcon,
+                    {
+                      backgroundColor: colors.success,
+                      width: buttonSize,
+                      height: buttonSize,
+                      borderRadius: buttonSize / 2,
+                    },
+                  ]}
+                >
+                  <Ionicons name="call" size={28} color={colors.white} />
+                </View>
+                <Text style={styles.actionLabel}>Accept</Text>
+              </TouchableOpacity>
             </View>
           </View>
+        </FastImageBackground>
+      ) : (
+        <SafeAreaView style={styles.container}>
+          <View style={styles.content}>
+            <Avatar uri={callerAvatar} size={avatarSize} name={callerName} />
+            <Text style={styles.callerName}>{callerName}</Text>
+            <Text style={styles.callType}>{callType === 'video' ? 'Video Call' : 'Voice Call'}</Text>
 
-          <Text style={styles.callerName}>{callerName}</Text>
-          <Text style={styles.callType}>{callType === 'video' ? 'Video Call' : 'Voice Call'}</Text>
-
-          <View style={styles.actions}>
-            <TouchableOpacity
-              style={styles.declineButton}
-              onPress={handleDecline}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Decline incoming call"
-            >
-              <View
-                style={[
-                  styles.actionIcon,
-                  {
-                    backgroundColor: colors.error,
-                    width: buttonSize,
-                    height: buttonSize,
-                    borderRadius: buttonSize / 2,
-                  },
-                ]}
+            <View style={styles.actions}>
+              <TouchableOpacity
+                style={styles.declineButton}
+                onPress={handleDecline}
+                disabled={isAccepting}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Decline incoming call"
               >
-                <Ionicons name="close" size={28} color={colors.white} />
-              </View>
-              <Text style={styles.actionLabel}>Decline</Text>
-            </TouchableOpacity>
+                <View
+                  style={[
+                    styles.actionIcon,
+                    {
+                      backgroundColor: colors.error,
+                      width: buttonSize,
+                      height: buttonSize,
+                      borderRadius: buttonSize / 2,
+                    },
+                  ]}
+                >
+                  <Ionicons name="close" size={28} color={colors.white} />
+                </View>
+                <Text style={styles.actionLabel}>Decline</Text>
+              </TouchableOpacity>
 
-            <TouchableOpacity
-              style={styles.acceptButton}
-              onPress={handleAccept}
-              activeOpacity={0.8}
-              accessibilityRole="button"
-              accessibilityLabel="Accept incoming call"
-            >
-              <View
-                style={[
-                  styles.actionIcon,
-                  {
-                    backgroundColor: colors.success,
-                    width: buttonSize,
-                    height: buttonSize,
-                    borderRadius: buttonSize / 2,
-                  },
-                ]}
+              <TouchableOpacity
+                style={styles.acceptButton}
+                onPress={handleAccept}
+                disabled={isAccepting}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="Accept incoming call"
               >
-                <Ionicons name="call" size={28} color={colors.white} />
-              </View>
-              <Text style={styles.actionLabel}>Accept</Text>
-            </TouchableOpacity>
+                <View
+                  style={[
+                    styles.actionIcon,
+                    {
+                      backgroundColor: colors.success,
+                      width: buttonSize,
+                      height: buttonSize,
+                      borderRadius: buttonSize / 2,
+                    },
+                  ]}
+                >
+                  <Ionicons name="call" size={28} color={colors.white} />
+                </View>
+                <Text style={styles.actionLabel}>Accept</Text>
+              </TouchableOpacity>
+            </View>
           </View>
-        </View>
-      </ImageBackground>
+        </SafeAreaView>
+      )}
     </SafeAreaView>
   );
 };
@@ -198,7 +328,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   avatarImage: {},
-  avatarImageInner: {},
   avatarInitial: {
     ...typography.h1,
     color: colors.white,

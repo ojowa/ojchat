@@ -224,7 +224,15 @@ const LikesYouScreen: React.FC<RootStackScreenProps<'LikesYou'>> = ({ navigation
             activeOpacity={0.9}
           >
             {photoUrl ? (
-              <MediaImage uri={photoUrl} style={styles.cardImage} />
+              <MediaImage
+                uri={photoUrl}
+                style={styles.cardImage}
+                placeholder={
+                  <View style={[styles.cardImageWrap, { backgroundColor: colors.gray100 }]}>
+                    <Ionicons name="person" size={48} color={colors.gray400} />
+                  </View>
+                }
+              />
             ) : (
               <View style={styles.cardImagePlaceholder}>
                 <Ionicons name="person" size={48} color={colors.gray400} />

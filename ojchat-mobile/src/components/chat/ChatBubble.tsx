@@ -10,6 +10,7 @@ import { VoiceMessage } from './VoiceMessage';
 import { formatMessageDateTime, formatMessageTime } from '../../utils/dateUtils';
 import { isSupportedMediaUri } from '../../utils/mediaSource';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { logger } from '../../utils/logger';
 
 interface ChatBubbleProps {
   message: Message;
@@ -59,11 +60,36 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
 
   const renderContent = () => {
     const mediaUrl = message.mediaUrl || message.content;
+    const mediaFallback = (
+      <View style={styles.mediaPlaceholder}>
+        <Ionicons
+          name={message.type === 'video' ? 'videocam-outline' : 'image-outline'}
+          size={32}
+          color={colors.gray400}
+        />
+      </View>
+    );
     if (message.type === 'image' && isSupportedMediaUri(mediaUrl)) {
-      return <MediaImage uri={mediaUrl} style={styles.image} resizeMode="cover" />;
+      return (
+        <MediaImage
+          uri={mediaUrl}
+          style={styles.image}
+          resizeMode="cover"
+          placeholder={mediaFallback}
+          onError={() => logger.debug('Image failed to load', { messageId: message.id })}
+        />
+      );
     }
     if (message.type === 'gif' && isSupportedMediaUri(mediaUrl)) {
-      return <MediaImage uri={mediaUrl} style={styles.image} resizeMode="cover" />;
+      return (
+        <MediaImage
+          uri={mediaUrl}
+          style={styles.image}
+          resizeMode="cover"
+          placeholder={mediaFallback}
+          onError={() => logger.debug('GIF failed to load', { messageId: message.id })}
+        />
+      );
     }
     if (message.type === 'voice' || message.type === 'audio') {
       return <VoiceMessage url={mediaUrl} duration={message.duration} isOwn={isOwn} />;
@@ -71,7 +97,13 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
     if (message.type === 'video' && isSupportedMediaUri(mediaUrl)) {
       return (
         <View style={styles.videoContainer}>
-          <MediaImage uri={mediaUrl} style={styles.image} resizeMode="cover" />
+          <MediaImage
+            uri={mediaUrl}
+            style={styles.image}
+            resizeMode="cover"
+            placeholder={mediaFallback}
+            onError={() => logger.debug('Video thumbnail failed to load', { messageId: message.id })}
+          />
           <Ionicons name="play" size={32} color={colors.white} />
         </View>
       );
@@ -182,6 +214,15 @@ const styles = StyleSheet.create({
   ownText: { color: colors.white },
   otherText: { color: colors.textPrimary },
   image: { width: '100%', height: undefined, aspectRatio: 4 / 3, borderRadius: borderRadius.sm },
+  mediaPlaceholder: {
+    width: '100%',
+    height: undefined,
+    aspectRatio: 4 / 3,
+    borderRadius: borderRadius.sm,
+    backgroundColor: colors.gray100,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   voiceContainer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   voiceIcon: typography.h3,
   videoContainer: { position: 'relative' },

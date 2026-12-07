@@ -3,10 +3,12 @@ import WebRTCManager from '../webrtc/WebRTCManager';
 import { CallState, CallQualityStats } from '../types/webrtc';
 
 export function useWebRTC() {
-  const [callState, setCallState] = useState<CallState | null>(null);
+  const webrtcManager = useRef(WebRTCManager.getInstance());
+  const [callState, setCallState] = useState<CallState | null>(() =>
+    webrtcManager.current.getCallState(),
+  );
   const [callDuration, setCallDuration] = useState(0);
   const [qualityStats, setQualityStats] = useState<CallQualityStats | null>(null);
-  const webrtcManager = useRef(WebRTCManager.getInstance());
   const durationInterval = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {

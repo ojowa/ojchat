@@ -244,7 +244,15 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
               onScroll={onScroll}
               renderItem={({ item }: { item: any }) => (
                 <View style={[styles.photoSlide, { width: screenWidth, height: PHOTO_HEIGHT }]}>
-                  <MediaImage uri={item.url} style={styles.carouselPhoto} />
+                  <MediaImage
+                    uri={item.url}
+                    style={styles.carouselPhoto}
+                    placeholder={
+                      <View style={[styles.carouselPhoto, { backgroundColor: colors.gray100 }]}>
+                        <Ionicons name="image-outline" size={40} color={colors.gray400} />
+                      </View>
+                    }
+                  />
                 </View>
               )}
             />

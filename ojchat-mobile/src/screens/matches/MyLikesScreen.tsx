@@ -72,7 +72,15 @@ export const MyLikesScreen: React.FC<RootStackScreenProps<'MyLikes'>> = ({ navig
               onPress={() => navigation.navigate('UserProfile', { userId: item.user?.id })}
             >
               {primaryPhoto ? (
-                <MediaImage uri={primaryPhoto.url} style={styles.avatar} />
+                <MediaImage
+                  uri={primaryPhoto.url}
+                  style={styles.avatar}
+                  placeholder={
+                    <View style={[styles.avatar, { backgroundColor: colors.gray100 }]}>
+                      <Ionicons name="person" size={26} color={colors.gray400} />
+                    </View>
+                  }
+                />
               ) : (
                 <View style={[styles.avatar, styles.avatarPlaceholder]}>
                   <Text style={styles.avatarText}>{item.user?.fullName?.charAt(0) || '?'}</Text>

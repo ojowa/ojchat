@@ -36,7 +36,7 @@ class SocketManager {
     this.presenceHandler = new PresenceHandler();
     this.matchHandler = new MatchHandler();
     this.momentHandler = new MomentHandler();
-    this.callHandler = new CallHandler();
+    this.callHandler = new CallHandler((callId, reason) => this.rejectCall(callId, reason));
   }
 
   /**
@@ -228,8 +228,8 @@ class SocketManager {
     return this.chatSocket;
   }
 
-  rejectCall(callId: string): void {
-    this.emit(SOCKET_EVENTS.CALL_REJECTED, { callId });
+  rejectCall(callId: string, reason?: string): void {
+    this.emit(SOCKET_EVENTS.CALL_REJECTED, { callId, reason });
   }
 
   private reconnect(): void {

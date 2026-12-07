@@ -14,6 +14,7 @@ import { SyncEngine } from '../sync/SyncEngine';
 import { useAppStore, bindQueryClient } from '../store';
 import { initMMKV } from '../services/storage/mmkvStorage';
 import { logger } from '../utils/logger';
+import FastImage from 'react-native-fast-image';
 
 initMMKV();
 
@@ -52,6 +53,17 @@ const AppInner: React.FC = () => {
   useSocket();
   const isAuthenticated = useAppStore((s) => s.isAuthenticated);
   React.useEffect(() => {
+    // Configure FastImage disk cache limits (audit P0-4)
+    FastImage.configureCache({
+      maxDiskSize: 100 * 1024 * 1024, // 100 MB disk cache
+      maxDiskAge: 7 * 24 * 60 * 60, // 7 days
+      maxMemorySize: 50 * 1024 * 1024, // 50 MB memory cache (iOS)
+    }).catch((err) =>
+      logger.warn('FastImage cache config failed', {
+        message: err instanceof Error ? err.message : String(err),
+      }),
+    );
+
     if (isAuthenticated) {
       SyncEngine.getInstance()
         .initialize()

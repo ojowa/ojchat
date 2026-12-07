@@ -116,7 +116,19 @@ export const SwipeableCard: React.FC<SwipeableCardProps> = ({
     <View style={[styles.wrapper, style]}>
       <GestureDetector gesture={panGesture}>
         <Animated.View style={[styles.card, animatedStyle]}>
-          {primaryPhoto && <MediaImage uri={primaryPhoto.url} style={styles.image} />}
+          {primaryPhoto && (
+            <MediaImage
+              uri={primaryPhoto.url}
+              blurHash={primaryPhoto.blurHash}
+              style={styles.image}
+              showLoading
+              placeholder={
+                <View style={styles.imagePlaceholder}>
+                  <Ionicons name="person" size={80} color={colors.gray400} />
+                </View>
+              }
+            />
+          )}
           {!primaryPhoto && (
             <View style={styles.imagePlaceholder}>
               <Ionicons name="person" size={80} color={colors.gray400} />

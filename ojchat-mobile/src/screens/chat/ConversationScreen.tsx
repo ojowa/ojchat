@@ -348,7 +348,17 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
           accessibilityRole="button"
           accessibilityLabel={`Open ${otherName}'s profile`}
         >
-          {otherAvatar ? <MediaImage uri={otherAvatar} style={styles.headerAvatar} /> : null}
+          {otherAvatar ? (
+            <MediaImage
+              uri={otherAvatar}
+              style={styles.headerAvatar}
+              placeholder={
+                <View style={[styles.headerAvatar, { backgroundColor: colors.gray100 }]}>
+                  <Ionicons name="person" size={20} color={colors.gray400} />
+                </View>
+              }
+            />
+          ) : null}
           <Text style={styles.headerTitleText} numberOfLines={1}>
             {otherName}
           </Text>

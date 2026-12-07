@@ -309,6 +309,7 @@ const styles = StyleSheet.create({
   photoImage: {
     flex: 1,
     borderRadius: borderRadius.card,
+    resizeMode: 'cover',
   },
   deleteButton: {
     position: 'absolute',

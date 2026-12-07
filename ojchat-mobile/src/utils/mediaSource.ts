@@ -55,14 +55,14 @@ function getApiBase(apiBaseUrl?: string | null): ApiBase | undefined {
 }
 
 function isMediaPath(pathname: string): boolean {
-  return /^\/(?:v1\/)?media\/files(?:\/|$)/.test(pathname);
+  return /^\/(?:v1\/)?media(?:\/|$)/.test(pathname);
 }
 
 function getVersionedMediaPath(apiBase: ApiBase, pathname: string): string {
   const basePath = apiBase.pathname.replace(/\/+$/, '');
   const versionPrefix = basePath.endsWith('/v1') ? basePath : `${basePath}/v1`;
-  const mediaSuffix = pathname.replace(/^\/(?:v1\/)?media\/files/, '');
-  return `${versionPrefix}/media/files${mediaSuffix}`;
+  const mediaSuffix = pathname.replace(/^\/(?:v1\/)?media\/?/, '');
+  return `${versionPrefix}/media${mediaSuffix}`;
 }
 
 function isLocalAuthority(authority: string): boolean {
@@ -107,5 +107,5 @@ export function getMediaSource(
 }
 
 export function isSupportedMediaUri(uri: string): boolean {
-  return /^(https?:\/\/|file:\/\/|content:\/\/|data:|\/(?:v1\/)?media\/files(?:\/|$))/i.test(uri);
+  return /^(https?:\/\/|file:\/\/|content:\/\/|data:|\/(?:v1\/)?media(?:\/|$))/i.test(uri);
 }

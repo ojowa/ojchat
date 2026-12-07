@@ -33,6 +33,7 @@ import { spacing } from '../../theme/spacing';
 import { typography } from '../../theme/typography';
 import type { MatchFeedItem, Profile } from '../../types/match';
 import { logger } from '../../utils/logger';
+import { getMediaSource } from '../../utils/mediaSource';
 
 export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navigation }) => {
   const { data, isLoading, isError, refetch } = useMatchFeed();
@@ -46,6 +47,7 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
   const viewedIds = useRef(new Set<string>());
   const pendingNewMatch = useAppStore((s) => s.pendingNewMatch);
   const clearPendingMatch = useAppStore((s) => s.clearPendingMatch);
+  const token = useAppStore((s) => s.token);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -139,9 +141,12 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
     profiles.slice(1, 3).forEach((candidate) => {
       const photo =
         candidate.profile.photos.find((p) => p.isPrimary) || candidate.profile.photos[0];
-      if (photo?.url) Image.prefetch(photo.url).catch(() => undefined);
+      if (photo?.url) {
+        const resolved = getMediaSource(photo.url, token);
+        Image.prefetch(resolved.uri).catch(() => undefined);
+      }
     });
-  }, [profiles]);
+  }, [profiles, token]);
 
   useEffect(() => {
     if (pendingNewMatch && navigation) {

@@ -81,42 +81,60 @@ class WebRTCManager {
     offer: any,
     callType: 'audio' | 'video' = 'video',
     callerId: string = '',
+    isCallPending?: () => boolean,
   ): Promise<void> {
-    const localStream = await this.fetchLocalStream(callType);
-    const peerConnection = this.createPeerConnection();
+    let localStream: MediaStream | null = null;
+    let peerConnection: RTCPeerConnection | null = null;
 
-    localStream.getTracks().forEach((track) => peerConnection.addTrack(track, localStream));
-    await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
-    const answer = await peerConnection.createAnswer();
-    await peerConnection.setLocalDescription(answer);
+    try {
+      const stream = await this.fetchLocalStream(callType);
+      localStream = stream;
+      const connection = this.createPeerConnection();
+      peerConnection = connection;
 
-    this.state = {
-      callId,
-      peerId: callerId,
-      isInitiator: false,
-      localStream,
-      remoteStream: null,
-      peerConnection,
-      state: 'connected',
-      type: callType,
-      startedAt: Date.now(),
-      connectedAt: Date.now(),
-      isMuted: false,
-      isVideoEnabled: callType === 'video',
-      isSpeakerEnabled: true,
-    };
+      stream.getTracks().forEach((track) => connection.addTrack(track, stream));
+      await connection.setRemoteDescription(new RTCSessionDescription(offer));
+      const answer = await connection.createAnswer();
+      await connection.setLocalDescription(answer);
+      if (isCallPending && !isCallPending()) {
+        throw new Error('This incoming call is no longer available.');
+      }
 
-    this.notifyStateChange();
-    this.reconnectAttempts = 0;
+      this.state = {
+        callId,
+        peerId: callerId,
+        isInitiator: false,
+        localStream,
+        remoteStream: null,
+        peerConnection: connection,
+        state: 'connecting',
+        type: callType,
+        startedAt: Date.now(),
+        isMuted: false,
+        isVideoEnabled: callType === 'video',
+        isSpeakerEnabled: true,
+      };
 
-    SocketManager.getInstance().emit(SOCKET_EVENTS.SDP_ANSWER, {
-      callId,
-      sdp: answer,
-      targetUserId: this.state.peerId,
-    });
+      this.notifyStateChange();
+      this.reconnectAttempts = 0;
 
-    SocketManager.getInstance().emit(SOCKET_EVENTS.CALL_ANSWERED, { callId });
-    this.startQualityMonitoring();
+      SocketManager.getInstance().emit(SOCKET_EVENTS.SDP_ANSWER, {
+        callId,
+        sdp: answer,
+        targetUserId: callerId,
+      });
+
+      SocketManager.getInstance().emit(SOCKET_EVENTS.CALL_ANSWERED, { callId });
+      this.startQualityMonitoring();
+    } catch (error) {
+      peerConnection?.close();
+      localStream?.getTracks().forEach((track) => track.stop());
+      if (this.state?.callId === callId) {
+        this.state = null;
+        this.notifyStateChange();
+      }
+      throw error;
+    }
   }
 
   async handleAnswer(sdp: RTCSessionDescriptionInit): Promise<void> {

@@ -108,7 +108,15 @@ export const EditProfileScreen: React.FC = ({ navigation, route }: any) => {
           >
             {photos.slice(0, 6).map((photo, index) => (
               <View key={photo.id || index} style={styles.photoThumbContainer}>
-                <MediaImage uri={photo.url} style={styles.photoThumb} />
+                <MediaImage
+                  uri={photo.url}
+                  style={styles.photoThumb}
+                  placeholder={
+                    <View style={[styles.photoThumb, { backgroundColor: colors.gray100 }]}>
+                      <Ionicons name="image-outline" size={20} color={colors.gray400} />
+                    </View>
+                  }
+                />
                 {index === 0 && (
                   <View style={styles.primaryDot}>
                     <Ionicons name="star" size={10} color={colors.white} />

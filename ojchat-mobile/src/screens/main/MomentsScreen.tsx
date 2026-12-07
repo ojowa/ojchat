@@ -103,7 +103,15 @@ const StoryCircle: React.FC<{
       ]}
     >
       {user.avatar ? (
-        <MediaImage uri={user.avatar} style={styles.storyAvatar} />
+        <MediaImage
+          uri={user.avatar}
+          style={styles.storyAvatar}
+          placeholder={
+            <View style={[styles.storyAvatar, { backgroundColor: colors.gray100 }]}>
+              <Ionicons name="person" size={30} color={colors.gray400} />
+            </View>
+          }
+        />
       ) : (
         <Avatar uri={user.avatar} size={60} name={user.name} />
       )}
@@ -154,13 +162,26 @@ const MomentCard: React.FC<{
           uri={moment.mediaUrl}
           style={[styles.momentImage, expired && styles.momentImageExpired]}
           resizeMode="cover"
+          placeholder={
+            <View style={[styles.momentImage, expired && styles.momentImageExpired, { backgroundColor: colors.gray100 }]}>
+              <Ionicons name="image-outline" size={40} color={colors.gray400} />
+            </View>
+          }
         />
       )}
       <View style={styles.momentOverlay}>
         <View style={styles.momentHeader}>
           <View style={styles.momentUserInfo}>
             {displayAvatar ? (
-              <MediaImage uri={displayAvatar} style={styles.momentAvatarSmall} />
+              <MediaImage
+                uri={displayAvatar}
+                style={styles.momentAvatarSmall}
+                placeholder={
+                  <View style={[styles.momentAvatarSmall, { backgroundColor: colors.gray100 }]}>
+                    <Ionicons name="person" size={14} color={colors.gray400} />
+                  </View>
+                }
+              />
             ) : (
               <Avatar uri={displayAvatar} size={28} name={displayName} />
             )}
