@@ -3,6 +3,7 @@ name: Build Android APK
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -10,6 +11,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -84,3 +87,16 @@ jobs:
           name: ojchat-release-apk
           path: ojchat-mobile/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 30
+
+      - name: Publish APK as GitHub Release Asset
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          files: ojchat-mobile/android/app/build/outputs/apk/release/app-release.apk
+          tag_name: ${{ github.ref }}
+          name: ${{ github.ref_name }}
+          body: |
+            Android Release ${{ github.ref_name }}
+            APK artifact attached for download.
