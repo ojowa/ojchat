@@ -6,6 +6,7 @@ import {
   RefreshControl,
   TouchableOpacity,
   Alert,
+  ScrollView,
 } from 'react-native';
 import { FlashList } from '@shopify/flash-list';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -25,6 +26,7 @@ import { matchApi } from '../../services/api/matchApi';
 import { logger } from '../../utils/logger';
 import { purgeThread } from '../../utils/purgeThread';
 import { MediaImage } from '../../components/common/MediaImage';
+import { EmptyState } from '../../components/common/EmptyState';
 export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigation }) => {
   const { data, isLoading, isError, refetch } = useMatches();
   const [refreshing, setRefreshing] = useState(false);
@@ -102,19 +104,27 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
           </TouchableOpacity>
         </View>
         {matches.length === 0 ? (
-          <View style={styles.empty}>
-            <View style={styles.emptyCircle}>
-              <Ionicons name="people-outline" size={56} color={colors.primary} />
-            </View>
-            <Text style={styles.emptyText}>No matches yet</Text>
-            <Text style={styles.emptySubtext}>Keep swiping to find your match!</Text>
-          </View>
+          <ScrollView
+            contentContainerStyle={styles.empty}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={colors.primary}
+              />
+            }
+          >
+            <EmptyState
+              icon="people-outline"
+              title="No matches yet"
+              message="Keep swiping to find your match!"
+            />
+          </ScrollView>
         ) : (
           <FlashList
             data={matches}
-            keyExtractor={(item: Match) => {
-              if (!item.id) throw new Error('Match missing id — keyExtractor requires a stable id');
-              return item.id;
+            keyExtractor={(item: Match, index: number) => {
+              return item.id || item.conversationId || item.otherUser?.id || `match-${index}`;
             }}
             estimatedItemSize={88}
             extraData={matches}
@@ -142,7 +152,7 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
                       ) : (
                         <Avatar
                           uri={item.otherUser?.avatarUrl}
-                          size={48}
+                          size={52}
                           name={item.otherUser?.fullName}
                         />
                       )}
@@ -185,6 +195,8 @@ export const MatchesScreen: React.FC<MainTabScreenProps<'Matches'>> = ({ navigat
                     style={styles.unmatchButton}
                     onPress={() => handleUnmatch(item)}
                     activeOpacity={0.7}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Unmatch ${item.otherUser?.fullName || 'user'}`}
                   >
                     <Ionicons name="person-remove-outline" size={20} color={colors.white} />
                   </TouchableOpacity>
@@ -228,7 +240,7 @@ const styles = StyleSheet.create({
   likesButtonText: {
     ...typography.button,
     color: colors.white,
-    fontSize: 13,
+    ...typography.caption,
   },
   myLikesButton: {
     flex: 1,
@@ -245,7 +257,7 @@ const styles = StyleSheet.create({
   myLikesButtonText: {
     ...typography.button,
     color: colors.primary,
-    fontSize: 13,
+    ...typography.caption,
   },
   list: { paddingHorizontal: spacing.md, paddingBottom: spacing.xxl },
   matchRow: {
@@ -264,7 +276,7 @@ const styles = StyleSheet.create({
   },
   unmatchButton: {
     width: 80,
-    height: '100%',
+    minHeight: 52,
     backgroundColor: colors.error,
     justifyContent: 'center',
     alignItems: 'center',
@@ -278,7 +290,7 @@ const styles = StyleSheet.create({
   avatar: {
     width: 52,
     height: 52,
-    borderRadius: 26,
+    borderRadius: borderRadius.card,
     backgroundColor: colors.gray100,
   },
   avatarPlaceholder: {
@@ -289,7 +301,7 @@ const styles = StyleSheet.create({
   avatarText: {
     ...typography.button,
     color: colors.primary,
-    fontSize: 18,
+    ...typography.h4,
   },
   matchDetails: {
     flex: 1,
@@ -316,13 +328,13 @@ const styles = StyleSheet.create({
   messageButtonText: {
     ...typography.button,
     color: colors.white,
-    fontSize: 13,
+    ...typography.caption,
   },
   empty: { flex: 1, justifyContent: 'center', alignItems: 'center' },
   emptyCircle: {
     width: 100,
     height: 100,
-    borderRadius: 50,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',

@@ -223,6 +223,8 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
                   style={styles.upgradeBadge}
                   onPress={() => navigation?.navigate('Subscription')}
                   activeOpacity={0.7}
+                  accessibilityRole="button"
+                  accessibilityLabel="Upgrade subscription"
                 >
                   <Text style={styles.upgradeBadgeText}>Upgrade</Text>
                 </TouchableOpacity>
@@ -260,7 +262,7 @@ export const DiscoverScreen: React.FC<MainTabScreenProps<'Discover'>> = ({ navig
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: colors.background },
   container: { flex: 1, backgroundColor: colors.background, padding: spacing.md },
-  frontCard: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  frontCard: { flex: 1 },
   backCard: {
     position: 'absolute',
     top: spacing.xs,
@@ -291,7 +293,7 @@ const styles = StyleSheet.create({
   limitText: {
     ...typography.caption,
     color: colors.textSecondary,
-    fontSize: 12,
+    ...typography.small,
   },
   upgradeBadge: {
     backgroundColor: colors.primary,
@@ -300,10 +302,8 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.full,
   },
   upgradeBadgeText: {
-    ...typography.small,
     color: colors.white,
-    fontWeight: '600',
-    fontSize: 11,
+    ...typography.overline,
   },
   empty: { flex: 1, justifyContent: 'center', alignItems: 'center', padding: spacing.xl },
   emptyText: { ...typography.h3, marginBottom: spacing.xs },

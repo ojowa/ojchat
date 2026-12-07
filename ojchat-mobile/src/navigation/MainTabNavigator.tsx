@@ -1,5 +1,6 @@
 import React from 'react';
-import { Text } from 'react-native';
+import { View } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useConversations } from '../hooks/useChat';
@@ -14,11 +15,25 @@ import type { MainTabParamList } from './types';
 
 const Tab = createBottomTabNavigator<MainTabParamList>();
 
-const TabIcon: React.FC<{ emoji: string; focused: boolean; color: string }> = ({
-  emoji,
+const TabIcon: React.FC<{
+  name: 'compass' | 'heart' | 'chatbubbles' | 'sparkles' | 'person';
+  focused: boolean;
+  color: string;
+}> = ({
+  name,
   focused,
   color,
-}) => <Text style={{ fontSize: 22, opacity: focused ? 1 : 0.5 }}>{emoji}</Text>;
+}) => (
+  <View
+    style={{
+      alignItems: 'center',
+      justifyContent: 'center',
+      opacity: focused ? 1 : 0.75,
+    }}
+  >
+    <Ionicons name={name} size={24} color={color} />
+  </View>
+);
 
 export const MainTabNavigator: React.FC = () => {
   const totalUnread = useAppStore((s) => s.totalUnread);
@@ -32,7 +47,7 @@ export const MainTabNavigator: React.FC = () => {
       screenOptions={{
         headerShown: false,
         tabBarActiveTintColor: colors.primary,
-        tabBarInactiveTintColor: colors.gray400,
+        tabBarInactiveTintColor: colors.gray500,
         tabBarStyle: {
           paddingBottom: Math.max(insets.bottom, 8),
           height: 60 + Math.max(insets.bottom - 8, 0),
@@ -45,7 +60,7 @@ export const MainTabNavigator: React.FC = () => {
         options={{
           tabBarLabel: 'Discover',
           tabBarIcon: ({ focused, color }) => (
-            <TabIcon emoji="🔥" focused={focused} color={color} />
+            <TabIcon name="compass" focused={focused} color={color} />
           ),
         }}
       />
@@ -55,7 +70,7 @@ export const MainTabNavigator: React.FC = () => {
         options={{
           tabBarLabel: 'Matches',
           tabBarIcon: ({ focused, color }) => (
-            <TabIcon emoji="💜" focused={focused} color={color} />
+            <TabIcon name="heart" focused={focused} color={color} />
           ),
         }}
       />
@@ -65,9 +80,9 @@ export const MainTabNavigator: React.FC = () => {
         options={{
           tabBarLabel: 'Chats',
           tabBarIcon: ({ focused, color }) => (
-            <TabIcon emoji="💬" focused={focused} color={color} />
+            <TabIcon name="chatbubbles" focused={focused} color={color} />
           ),
-          tabBarBadge: totalUnread > 0 ? totalUnread : undefined,
+          tabBarBadge: totalUnread > 0 ? (totalUnread > 99 ? '99+' : totalUnread) : undefined,
         }}
       />
       <Tab.Screen
@@ -76,7 +91,7 @@ export const MainTabNavigator: React.FC = () => {
         options={{
           tabBarLabel: 'Moments',
           tabBarIcon: ({ focused, color }) => (
-            <TabIcon emoji="✨" focused={focused} color={color} />
+            <TabIcon name="sparkles" focused={focused} color={color} />
           ),
         }}
       />
@@ -86,7 +101,7 @@ export const MainTabNavigator: React.FC = () => {
         options={{
           tabBarLabel: 'Profile',
           tabBarIcon: ({ focused, color }) => (
-            <TabIcon emoji="👤" focused={focused} color={color} />
+            <TabIcon name="person" focused={focused} color={color} />
           ),
         }}
       />

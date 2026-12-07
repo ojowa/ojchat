@@ -250,7 +250,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
             />
             {/* Gradient Overlay */}
             <LinearGradient
-              colors={['transparent', 'rgba(0,0,0,0.75)']}
+              colors={['transparent', colors.overlayScrim]}
               style={[styles.photoGradient, { height: PHOTO_HEIGHT }]}
             />
             {/* Name Overlay on Photo */}
@@ -267,7 +267,7 @@ export const UserProfileScreen: React.FC<RootStackScreenProps<'UserProfile'>> = 
               </View>
               {p.city && (
                 <View style={styles.locationRow}>
-                  <Ionicons name="location" size={14} color="rgba(255,255,255,0.8)" />
+                  <Ionicons name="location" size={14} color={colors.whiteOverlaySoft} />
                   <Text style={styles.locationText}>
                     {p.city}
                     {p.country ? `, ${p.country}` : ''}
@@ -413,7 +413,7 @@ const styles = StyleSheet.create({
   backButton: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: borderRadius.lg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -422,7 +422,7 @@ const styles = StyleSheet.create({
   headerIcon: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.primaryOverlay,
     alignItems: 'center',
     justifyContent: 'center',
@@ -455,7 +455,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     marginTop: spacing.xs,
   },
-  locationText: { ...typography.body, color: 'rgba(255,255,255,0.8)' },
+  locationText: { ...typography.body, color: colors.whiteOverlaySoft },
   pagination: {
     position: 'absolute',
     bottom: spacing.md,
@@ -466,8 +466,8 @@ const styles = StyleSheet.create({
   dot: {
     width: 8,
     height: 8,
-    borderRadius: 4,
-    backgroundColor: 'rgba(255,255,255,0.4)',
+    borderRadius: borderRadius.sm,
+    backgroundColor: colors.whiteOverlaySofter,
   },
   dotActive: {
     backgroundColor: colors.white,
@@ -501,7 +501,7 @@ const styles = StyleSheet.create({
   detailIconContainer: {
     width: 32,
     height: 32,
-    borderRadius: 8,
+    borderRadius: borderRadius.md,
     backgroundColor: colors.primaryOverlay,
     alignItems: 'center',
     justifyContent: 'center',
@@ -537,7 +537,7 @@ const styles = StyleSheet.create({
   passButton: {
     width: 64,
     height: 64,
-    borderRadius: 32,
+    borderRadius: borderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.white,
@@ -548,7 +548,7 @@ const styles = StyleSheet.create({
   likeButton: {
     width: 64,
     height: 64,
-    borderRadius: 32,
+    borderRadius: borderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: colors.primary,

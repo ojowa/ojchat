@@ -9,6 +9,7 @@ import { Message } from '../../types/chat';
 import { VoiceMessage } from './VoiceMessage';
 import { formatMessageDateTime, formatMessageTime } from '../../utils/dateUtils';
 import { isSupportedMediaUri } from '../../utils/mediaSource';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 
 interface ChatBubbleProps {
   message: Message;
@@ -20,12 +21,13 @@ interface ChatBubbleProps {
   onRetry?: (messageId: string) => void;
 }
 
-const STATUS_ICONS: Record<string, string> = {
-  pending: '🕐',
-  sent: '✓',
-  delivered: '✓✓',
-  read: '✓✓',
-  failed: '⚠️',
+const getStatusIcon = (status: string) => {
+  if (status === 'read') return 'checkmark-done';
+  if (status === 'delivered') return 'checkmark-done';
+  if (status === 'sent') return 'checkmark';
+  if (status === 'pending') return 'time-outline';
+  if (status === 'failed') return 'alert-circle';
+  return 'checkmark';
 };
 
 const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
@@ -70,7 +72,7 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
       return (
         <View style={styles.videoContainer}>
           <MediaImage uri={mediaUrl} style={styles.image} resizeMode="cover" />
-          <Text style={styles.playIcon}>▶️</Text>
+          <Ionicons name="play" size={32} color={colors.white} />
         </View>
       );
     }
@@ -88,7 +90,7 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
       : formatMessageTime(message.createdAt) || formatMessageTime(message.updatedAt);
 
   return (
-    <TouchableOpacity onLongPress={handleLongPress} activeOpacity={0.8}>
+    <TouchableOpacity onLongPress={handleLongPress} activeOpacity={0.7}>
       <View style={[styles.container, isOwn ? styles.own : styles.other]}>
         {replyContent && (
           <View style={styles.replyContainer}>
@@ -120,8 +122,27 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
             </TouchableOpacity>
           ) : (
             isOwn && (
-              <Text style={[styles.status, message.status === 'read' && styles.statusRead]}>
-                {STATUS_ICONS[message.status] || '✓'}
+              <Text
+                style={[
+                  styles.status,
+                  message.status === 'delivered' && styles.statusDelivered,
+                  message.status === 'read' && styles.statusRead,
+                ]}
+                accessibilityLabel={
+                  message.status === 'read'
+                    ? 'Read'
+                    : message.status === 'delivered'
+                      ? 'Delivered'
+                      : message.status === 'sent'
+                        ? 'Sent'
+                        : undefined
+                }
+              >
+                <Ionicons
+                  name={getStatusIcon(message.status)}
+                  size={14}
+                  color={message.status === 'read' ? colors.white : colors.gray400}
+                />
               </Text>
             )
           )}
@@ -137,6 +158,11 @@ const chatBubbleComparator = (prev: ChatBubbleProps, next: ChatBubbleProps): boo
   if (prev.message.createdAt !== next.message.createdAt) return false;
   if (prev.message.content !== next.message.content) return false;
   if (prev.message.mediaUrl !== next.message.mediaUrl) return false;
+  if (prev.message.duration !== next.message.duration) return false;
+  if (prev.message.updatedAt !== next.message.updatedAt) return false;
+  if (prev.message.type !== next.message.type) return false;
+  if (JSON.stringify(prev.message.reactions) !== JSON.stringify(next.message.reactions)) return false;
+  if (JSON.stringify(prev.message.replyTo) !== JSON.stringify(next.message.replyTo)) return false;
   if (prev.isOwn !== next.isOwn) return false;
   return true;
 };
@@ -157,11 +183,11 @@ const styles = StyleSheet.create({
   otherText: { color: colors.textPrimary },
   image: { width: '100%', height: undefined, aspectRatio: 4 / 3, borderRadius: borderRadius.sm },
   voiceContainer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  voiceIcon: { fontSize: 20 },
+  voiceIcon: typography.h3,
   videoContainer: { position: 'relative' },
-  playIcon: { position: 'absolute', alignSelf: 'center', top: '40%', fontSize: 32 },
+  playIcon: { position: 'absolute', alignSelf: 'center', top: '40%', ...typography.icon },
   reactions: { flexDirection: 'row', gap: 2, marginTop: spacing.xs },
-  reaction: { fontSize: 16 },
+  reaction: typography.body,
   footer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -169,21 +195,22 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     marginTop: 4,
   },
-  time: { ...typography.small, color: colors.gray400 },
+  time: { ...typography.small, color: colors.white },
   replyContainer: {
-    backgroundColor: 'rgba(0,0,0,0.05)',
+    backgroundColor: colors.overlaySoft,
     borderLeftWidth: 3,
     borderLeftColor: colors.primary,
     padding: spacing.xs,
     marginBottom: spacing.xs,
-    borderRadius: 4,
+    borderRadius: borderRadius.sm,
   },
   replyText: {
     ...typography.caption,
     color: colors.textSecondary,
     fontStyle: 'italic',
   },
-  status: { ...typography.small, color: colors.gray400 },
-  statusRead: { color: colors.primary },
+  status: { ...typography.small, color: colors.white },
+  statusDelivered: { color: colors.white, opacity: 0.85 },
+  statusRead: { color: colors.white, fontWeight: '700', opacity: 1 },
   statusFailed: { ...typography.small, color: colors.error, fontWeight: '600' },
 });

@@ -142,8 +142,9 @@ export const ActiveVideoCallScreen: React.FC<ActiveVideoCallScreenProps> = ({
       <CallControls
         variant="video"
         buttons={[
-          { icon: isMuted ? '🔇' : '🎤', label: 'Mute', isActive: isMuted, onPress: toggleMute },
-          { icon: '🔄', label: 'Switch Camera', onPress: switchCamera },
+          { icon: isMuted ? 'muted' : 'active', label: 'Mute', isActive: isMuted, onPress: toggleMute },
+          { icon: 'camera', label: 'Switch Camera', onPress: switchCamera },
+          { icon: 'audio', label: 'Switch to Audio', onPress: handleSwitchToAudio },
         ]}
         endCallButton={{ onPress: handleEndCall }}
       />
@@ -152,7 +153,7 @@ export const ActiveVideoCallScreen: React.FC<ActiveVideoCallScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.textPrimary },
+  container: { flex: 1, backgroundColor: colors.darkSurface },
   timerContainer: {
     position: 'absolute',
     top: spacing.xxl,

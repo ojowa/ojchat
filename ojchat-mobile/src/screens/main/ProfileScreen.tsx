@@ -80,7 +80,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'Profile'>> = ({ navigat
             key={item.route}
             style={[styles.menuItem, index < items.length - 1 && styles.menuItemBorder]}
             onPress={() => navigation.navigate(item.route as never)}
-            activeOpacity={0.6}
+            activeOpacity={0.7}
           >
             <View
               style={[
@@ -111,14 +111,20 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'Profile'>> = ({ navigat
                 style={styles.heroAvatar}
               />
               <LinearGradient
-                colors={['transparent', 'rgba(0,0,0,0.7)']}
+                colors={['transparent', colors.overlayScrim]}
                 style={styles.heroGradient}
               />
             </>
           ) : (
-            <View style={styles.heroPlaceholder}>
-              <Avatar uri={null} size={120} name={user?.fullName} />
-            </View>
+            <>
+              <View style={styles.heroPlaceholder}>
+                <Avatar uri={null} size={120} name={user?.fullName} />
+              </View>
+              <LinearGradient
+                colors={['transparent', colors.overlayScrim]}
+                style={styles.heroGradient}
+              />
+            </>
           )}
 
           {/* Completion Ring */}
@@ -165,7 +171,7 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'Profile'>> = ({ navigat
         {renderMenuSection('Social', SOCIAL_MENU)}
 
         {/* Logout */}
-        <TouchableOpacity style={styles.logoutButton} onPress={logout} activeOpacity={0.6}>
+        <TouchableOpacity style={styles.logoutButton} onPress={logout} activeOpacity={0.7}>
           <Ionicons name="log-out-outline" size={18} color={colors.error} />
           <Text style={styles.logoutText}>Log Out</Text>
         </TouchableOpacity>
@@ -177,7 +183,9 @@ export const ProfileScreen: React.FC<MainTabScreenProps<'Profile'>> = ({ navigat
       <TouchableOpacity
         style={styles.fab}
         onPress={() => navigation.navigate('EditProfile')}
-        activeOpacity={0.8}
+        activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel="Edit profile"
       >
         <LinearGradient
           colors={[colors.gradientStart, colors.gradientEnd]}
@@ -251,7 +259,7 @@ const styles = StyleSheet.create({
   },
   heroBio: {
     ...typography.body,
-    color: 'rgba(255,255,255,0.85)',
+    color: colors.whiteOverlaySoft,
     marginTop: spacing.xs,
   },
 
@@ -278,12 +286,12 @@ const styles = StyleSheet.create({
   completionBar: {
     height: 6,
     backgroundColor: colors.gray200,
-    borderRadius: 3,
+    borderRadius: borderRadius.sm,
   },
   completionFill: {
     height: 6,
     backgroundColor: colors.primary,
-    borderRadius: 3,
+    borderRadius: borderRadius.sm,
   },
 
   // Menu
@@ -319,7 +327,7 @@ const styles = StyleSheet.create({
   menuIconContainer: {
     width: 36,
     height: 36,
-    borderRadius: 10,
+    borderRadius: borderRadius.input,
     backgroundColor: colors.primaryOverlay,
     alignItems: 'center',
     justifyContent: 'center',
@@ -358,7 +366,7 @@ const styles = StyleSheet.create({
   fabGradient: {
     width: 56,
     height: 56,
-    borderRadius: 28,
+    borderRadius: borderRadius.lg,
     alignItems: 'center',
     justifyContent: 'center',
     ...shadows.lg,

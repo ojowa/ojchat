@@ -13,8 +13,9 @@ import {
   Platform,
   PermissionsAndroid,
 } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { FlashList } from '@shopify/flash-list';
-import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../services/api/apiClient';
 import { ENDPOINTS } from '../../constants/endpoints';
@@ -146,7 +147,7 @@ const MomentCard: React.FC<{
     <TouchableOpacity
       style={[styles.momentCard, expired && styles.momentCardExpired]}
       onPress={onView}
-      activeOpacity={0.95}
+      activeOpacity={0.7}
       accessibilityRole="button"
       accessibilityLabel={`View ${displayName}'s moment`}
     >
@@ -302,17 +303,17 @@ const CreateMomentModal: React.FC<{
             <View style={styles.previewContainer}>
               <MediaImage uri={mediaUri} style={styles.previewImage} resizeMode="cover" />
               <TouchableOpacity style={styles.removeMedia} onPress={() => setMediaUri(null)}>
-                <Text style={styles.removeMediaText}>✕</Text>
+                <Ionicons name="close" size={18} color={colors.white} />
               </TouchableOpacity>
             </View>
           ) : (
             <View style={styles.mediaButtons}>
               <TouchableOpacity style={styles.mediaButton} onPress={pickMedia}>
-                <Text style={styles.mediaButtonIcon}>🖼️</Text>
+                <Ionicons name="images-outline" size={24} color={colors.primary} />
                 <Text style={styles.mediaButtonText}>Gallery</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.mediaButton} onPress={takePhoto}>
-                <Text style={styles.mediaButtonIcon}>📷</Text>
+                <Ionicons name="camera-outline" size={24} color={colors.primary} />
                 <Text style={styles.mediaButtonText}>Camera</Text>
               </TouchableOpacity>
             </View>
@@ -334,7 +335,6 @@ const CreateMomentModal: React.FC<{
 
 const MomentsScreen: React.FC = () => {
   const { width: SCREEN_WIDTH } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
   const user = useAppStore((s) => s.user);
   const queryClient = useQueryClient();
   const momentsQuery = useMoments();
@@ -558,7 +558,7 @@ const MomentsScreen: React.FC = () => {
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, spacing.lg) }]}>
+      <View style={styles.header}>
         <Text style={styles.title}>Moments</Text>
         <TouchableOpacity
           style={styles.createButton}
@@ -654,7 +654,6 @@ const MomentsScreen: React.FC = () => {
         data={Array.isArray(selectedMoments) ? selectedMoments : []}
         keyExtractor={(item, index) => (item && item.id) || String(index)}
         estimatedItemSize={320}
-        extraData={[selectedMoments, activeTab, selectedUserId]}
         contentContainerStyle={styles.momentsList}
 
         refreshControl={
@@ -666,7 +665,7 @@ const MomentsScreen: React.FC = () => {
         }
         ListEmptyComponent={
           <View style={styles.emptyState}>
-            <Text style={styles.emptyIcon}>✨</Text>
+            <Ionicons name="sparkles-outline" size={48} color={colors.primary} />
             <Text style={styles.emptyText}>No moments yet</Text>
             <Text style={styles.emptySubtext}>
               {activeTab === 'mine'
@@ -713,19 +712,19 @@ const styles = StyleSheet.create({
   createButton: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  createButtonText: { color: colors.white, fontSize: 22, fontWeight: '700', lineHeight: 24 },
+  createButtonText: { ...typography.titleSmall, color: colors.white },
   storiesContainer: { paddingVertical: spacing.sm },
   storiesScroll: { paddingHorizontal: spacing.md },
   storyCircle: { alignItems: 'center', marginRight: spacing.md, width: 72 },
   storyRing: {
     width: 68,
     height: 68,
-    borderRadius: 34,
+    borderRadius: borderRadius.full,
     borderWidth: 2.5,
     borderColor: colors.gray300,
     justifyContent: 'center',
@@ -734,22 +733,22 @@ const styles = StyleSheet.create({
   storyRingActive: { borderColor: colors.primary },
   storyRingSelected: { borderColor: colors.secondary, borderWidth: 3 },
   loadMoreStoryRing: { borderColor: colors.primary },
-  loadMoreStoryIcon: { color: colors.primary, fontSize: 32, fontWeight: '300' },
-  storyAvatar: { width: 60, height: 60, borderRadius: 30 },
+  loadMoreStoryIcon: { ...typography.icon, color: colors.primary },
+  storyAvatar: { width: 60, height: 60, borderRadius: borderRadius.full },
   addBadge: {
     position: 'absolute',
     bottom: 0,
     right: 0,
     width: 22,
     height: 22,
-    borderRadius: 11,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.primary,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 2,
     borderColor: colors.white,
   },
-  addBadgeText: { color: colors.white, fontSize: 14, fontWeight: '700', lineHeight: 16 },
+  addBadgeText: { ...typography.caption, color: colors.white, fontWeight: '700' },
   storyName: {
     ...typography.small,
     color: colors.textSecondary,
@@ -802,7 +801,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   momentUserInfo: { flexDirection: 'row', alignItems: 'center', flex: 1 },
-  momentAvatarSmall: { width: 28, height: 28, borderRadius: 14, marginRight: spacing.sm },
+  momentAvatarSmall: { width: 28, height: 28, borderRadius: borderRadius.full, marginRight: spacing.sm },
   momentUserName: { ...typography.caption, fontWeight: '600', color: colors.textPrimary },
   momentDeleteText: { ...typography.caption, color: colors.gray400 },
   momentDeleteConfirm: { color: colors.error },
@@ -819,9 +818,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: borderRadius.sm,
   },
-  expiredText: { color: colors.white, fontSize: 10, fontWeight: '600' },
+  expiredText: { ...typography.micro, color: colors.white },
   emptyState: { alignItems: 'center', paddingVertical: spacing.xxl },
-  emptyIcon: { fontSize: 48, marginBottom: spacing.md },
+  emptyIcon: { ...typography.iconLarge, marginBottom: spacing.md },
   emptyText: { ...typography.h3, marginBottom: spacing.xs },
   emptySubtext: { ...typography.body, color: colors.textSecondary, textAlign: 'center' },
   modalContainer: { flex: 1, backgroundColor: colors.white },
@@ -853,7 +852,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     minWidth: 100,
   },
-  mediaButtonIcon: { fontSize: 32, marginBottom: spacing.sm },
+  mediaButtonIcon: { ...typography.icon, marginBottom: spacing.sm },
   mediaButtonText: { ...typography.caption, color: colors.textSecondary },
   previewContainer: {
     position: 'relative',
@@ -873,12 +872,12 @@ const styles = StyleSheet.create({
     right: spacing.sm,
     width: 28,
     height: 28,
-    borderRadius: 14,
+    borderRadius: borderRadius.avatarSm,
     backgroundColor: colors.overlayHeavy,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  removeMediaText: { color: colors.white, fontSize: 14, fontWeight: '600' },
+  removeMediaText: { ...typography.caption, color: colors.white, fontWeight: '600' },
   captionInput: {
     ...typography.body,
     borderWidth: 1,

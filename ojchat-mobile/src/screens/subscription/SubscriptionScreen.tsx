@@ -5,9 +5,9 @@ import {
   StyleSheet,
   ScrollView,
   TouchableOpacity,
-  SafeAreaView,
   Alert,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../services/api/apiClient';
 import { useNavigation } from '@react-navigation/native';
@@ -50,12 +50,10 @@ const PlanCard: React.FC<{
     return `${currency} ${amount.toFixed(2)}`;
   };
 
+  const displayedPrice = isYearly ? price * 12 * 0.8 : price;
+
   return (
-    <TouchableOpacity
-      style={[styles.planCard, isSelected && styles.planCardSelected]}
-      onPress={onSelect}
-      activeOpacity={0.7}
-    >
+    <View style={[styles.planCard, isSelected && styles.planCardSelected]}>
       {plan.isPopular && (
         <View style={styles.popularBadge}>
           <Ionicons name="star" size={12} color={colors.white} />
@@ -73,8 +71,8 @@ const PlanCard: React.FC<{
           <Text style={styles.priceAmount}>Free</Text>
         ) : (
           <>
-            <Text style={styles.priceAmount}>{formatPrice(price, plan.currency || 'NGN')}</Text>
-            <Text style={styles.pricePeriod}>/month</Text>
+            <Text style={styles.priceAmount}>{formatPrice(displayedPrice, plan.currency || 'NGN')}</Text>
+            <Text style={styles.pricePeriod}>{isYearly ? '/year' : '/month'}</Text>
           </>
         )}
       </View>
@@ -97,6 +95,9 @@ const PlanCard: React.FC<{
         ]}
         onPress={onSelect}
         activeOpacity={0.7}
+        accessibilityRole="button"
+        accessibilityLabel={`${plan.displayName || plan.name} plan${isSelected ? ', selected' : ''}`}
+        accessibilityState={{ selected: isSelected }}
       >
         <Text
           style={[
@@ -104,10 +105,10 @@ const PlanCard: React.FC<{
             isSelected ? styles.subscribeButtonTextPrimary : styles.subscribeButtonTextOutline,
           ]}
         >
-          {isSelected ? 'Current Plan' : isFree ? 'Free Plan' : 'Select Plan'}
+          {isSelected ? 'Selected' : isFree ? 'Free Plan' : 'Select Plan'}
         </Text>
       </TouchableOpacity>
-    </TouchableOpacity>
+    </View>
   );
 };
 
@@ -177,7 +178,7 @@ const SubscriptionScreen: React.FC = () => {
               padding: spacing.lg,
             }}
           >
-            Couldn't load plans. Pull to retry.
+            Couldn't load plans.
           </Text>
           <TouchableOpacity
             onPress={() => refetch()}
@@ -194,16 +195,6 @@ const SubscriptionScreen: React.FC = () => {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={styles.contentContainer}
         >
-          <View style={styles.header}>
-            <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-              <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-            </TouchableOpacity>
-            <View style={styles.headerCenter}>
-              <Text style={styles.headerTitle}>Choose Your Plan</Text>
-            </View>
-            <View style={{ width: 40 }} />
-          </View>
-
           <Text style={styles.headerSubtitle}>
             Unlock premium features to find your perfect match
           </Text>
@@ -241,9 +232,15 @@ const SubscriptionScreen: React.FC = () => {
             />
           ))}
 
-          {selectedPlan && sortedPlans.find((p) => p.planId === selectedPlan && !p.isFree) && (
+          <View style={styles.bottomSpacer} />
+        </ScrollView>
+      )}
+      {!isError &&
+        selectedPlan &&
+        sortedPlans.find((p) => p.planId === selectedPlan && !p.isFree) && (
+          <View style={styles.fixedFooter}>
             <TouchableOpacity
-              style={[styles.subscribeNowButton]}
+              style={styles.subscribeNowButton}
               onPress={handleSubscribe}
               disabled={subscribeMutation.isPending}
               activeOpacity={0.7}
@@ -252,11 +249,8 @@ const SubscriptionScreen: React.FC = () => {
                 {subscribeMutation.isPending ? 'Subscribing...' : 'Subscribe Now'}
               </Text>
             </TouchableOpacity>
-          )}
-
-          <View style={styles.bottomSpacer} />
-        </ScrollView>
-      )}
+          </View>
+        )}
     </SafeAreaView>
   );
 };
@@ -287,7 +281,7 @@ const styles = StyleSheet.create({
   backBtn: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: borderRadius.lg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -399,7 +393,7 @@ const styles = StyleSheet.create({
   priceAmount: {
     ...typography.h1,
     color: colors.primary,
-    fontSize: 32,
+    ...typography.icon,
   },
   pricePeriod: {
     ...typography.caption,
@@ -444,11 +438,16 @@ const styles = StyleSheet.create({
   },
   subscribeNowButton: {
     marginHorizontal: spacing.lg,
-    marginTop: spacing.md,
     paddingVertical: spacing.md,
     borderRadius: borderRadius.button,
     backgroundColor: colors.primary,
     alignItems: 'center',
+  },
+  fixedFooter: {
+    paddingVertical: spacing.md,
+    backgroundColor: colors.background,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
   },
   subscribeNowButtonText: {
     ...typography.button,

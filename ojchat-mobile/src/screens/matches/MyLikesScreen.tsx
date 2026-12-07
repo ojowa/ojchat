@@ -43,21 +43,6 @@ export const MyLikesScreen: React.FC<RootStackScreenProps<'MyLikes'>> = ({ navig
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()}>
-          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <View style={styles.headerCenter}>
-          <Text style={styles.headerTitle}>Your Likes</Text>
-          {totalCount > 0 && (
-            <View style={styles.countBadge}>
-              <Text style={styles.countBadgeText}>{totalCount}</Text>
-            </View>
-          )}
-        </View>
-        <View style={{ width: 24 }} />
-      </View>
-
       <FlashList
         data={likes}
         keyExtractor={(item: any, index: number) =>
@@ -118,14 +103,14 @@ const styles = StyleSheet.create({
   headerTitle: { ...typography.h3 },
   countBadge: {
     backgroundColor: colors.primary,
-    borderRadius: 11,
+    borderRadius: borderRadius.full,
     minWidth: 22,
     height: 22,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 6,
   },
-  countBadgeText: { color: colors.white, fontSize: 11, fontWeight: '700' },
+  countBadgeText: { ...typography.overline, color: colors.white },
   subtitle: {
     ...typography.caption,
     color: colors.textSecondary,
@@ -149,7 +134,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     marginBottom: spacing.sm,
   },
-  avatar: { width: 50, height: 50, borderRadius: 25 },
+  avatar: { width: 50, height: 50, borderRadius: borderRadius.full },
   avatarPlaceholder: {
     backgroundColor: colors.gray200,
     alignItems: 'center',

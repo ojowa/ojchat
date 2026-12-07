@@ -198,7 +198,7 @@ const LikesYouScreen: React.FC<RootStackScreenProps<'LikesYou'>> = ({ navigation
         </View>
         {likes.some((l) => l.isSuperLike) && (
           <View style={[styles.statCard, styles.superStatCard]}>
-            <Text style={styles.superStatIcon}>★</Text>
+            <Ionicons name="star" size={18} color={colors.warning} />
             <Text style={styles.statLabel}>Super Likes</Text>
           </View>
         )}
@@ -233,7 +233,7 @@ const LikesYouScreen: React.FC<RootStackScreenProps<'LikesYou'>> = ({ navigation
             <View style={styles.cardOverlay} />
             {item.isSuperLike && (
               <View style={styles.superBadge}>
-                <Text style={styles.superBadgeText}>★</Text>
+                <Ionicons name="star" size={12} color={colors.white} />
               </View>
             )}
             <View style={styles.cardTopInfo}>
@@ -285,27 +285,6 @@ const LikesYouScreen: React.FC<RootStackScreenProps<'LikesYou'>> = ({ navigation
 
   return (
     <SafeAreaView style={styles.container}>
-      <View style={styles.header}>
-        <TouchableOpacity onPress={() => navigation.goBack()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-        </TouchableOpacity>
-        <View style={styles.headerCenter}>
-          <Text style={styles.title}>Likes You</Text>
-          {totalCount > 0 && !planInfo?.isPremium && (
-            <View style={styles.premiumBadge}>
-              <Ionicons name="diamond" size={10} color={colors.white} />
-              <Text style={styles.premiumBadgeText}>PRO</Text>
-            </View>
-          )}
-          {totalCount > 0 && (
-            <View style={styles.countBadge}>
-              <Text style={styles.countBadgeText}>{totalCount}</Text>
-            </View>
-          )}
-        </View>
-        <View style={{ width: 40 }} />
-      </View>
-
       {isBlurred ? (
         renderBlurredGrid()
       ) : likes.length === 0 ? (
@@ -360,7 +339,7 @@ const styles = StyleSheet.create({
   backBtn: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: borderRadius.lg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -384,7 +363,7 @@ const styles = StyleSheet.create({
   },
   premiumBadgeText: {
     color: colors.white,
-    fontSize: 9,
+    ...typography.micro,
     fontWeight: '800',
     letterSpacing: 0.5,
   },
@@ -399,7 +378,7 @@ const styles = StyleSheet.create({
   },
   countBadgeText: {
     color: colors.white,
-    fontSize: 11,
+    ...typography.overline,
     fontWeight: '700',
   },
   headerSection: {
@@ -427,7 +406,7 @@ const styles = StyleSheet.create({
     color: colors.primary,
   },
   superStatIcon: {
-    fontSize: 24,
+    ...typography.h2,
     color: colors.warning,
   },
   statLabel: {
@@ -480,7 +459,7 @@ const styles = StyleSheet.create({
     right: spacing.sm,
     width: 28,
     height: 28,
-    borderRadius: 14,
+    borderRadius: borderRadius.avatarSm,
     backgroundColor: colors.warning,
     alignItems: 'center',
     justifyContent: 'center',
@@ -492,7 +471,7 @@ const styles = StyleSheet.create({
   },
   superBadgeText: {
     color: colors.white,
-    fontSize: 14,
+    ...typography.caption,
     fontWeight: '700',
   },
   cardTopInfo: {
@@ -502,18 +481,16 @@ const styles = StyleSheet.create({
     right: 0,
     padding: spacing.sm,
     paddingBottom: spacing.md,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: colors.overlayHeavy,
   },
   cardName: {
     ...typography.body,
     fontWeight: '700',
     color: colors.white,
-    fontSize: 15,
   },
   cardTime: {
-    ...typography.small,
-    color: 'rgba(255,255,255,0.7)',
-    fontSize: 11,
+    color: colors.whiteOverlaySoft,
+    ...typography.overline,
   },
   cardActions: {
     flexDirection: 'row',
@@ -523,7 +500,7 @@ const styles = StyleSheet.create({
   profileBtn: {
     width: 38,
     height: 38,
-    borderRadius: 19,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.gray100,
     alignItems: 'center',
     justifyContent: 'center',
@@ -534,7 +511,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     height: 38,
-    borderRadius: 19,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.primary,
     gap: 4,
   },
@@ -544,7 +521,7 @@ const styles = StyleSheet.create({
   likeBackText: {
     ...typography.button,
     color: colors.white,
-    fontSize: 13,
+    ...typography.caption,
   },
   likeBackTextDone: {
     color: colors.white,
@@ -558,7 +535,7 @@ const styles = StyleSheet.create({
   emptyCircle: {
     width: 100,
     height: 100,
-    borderRadius: 50,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.primaryLight,
     alignItems: 'center',
     justifyContent: 'center',
@@ -588,7 +565,7 @@ const styles = StyleSheet.create({
   paywallIconCircle: {
     width: 72,
     height: 72,
-    borderRadius: 36,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -620,7 +597,7 @@ const styles = StyleSheet.create({
   blurredTile: {
     width: 80,
     height: 80,
-    borderRadius: 40,
+    borderRadius: borderRadius.avatarLg,
     overflow: 'hidden',
     backgroundColor: colors.primaryLight,
     borderWidth: 2,
@@ -629,12 +606,12 @@ const styles = StyleSheet.create({
   blurredTileLarge: {
     width: 96,
     height: 96,
-    borderRadius: 48,
+    borderRadius: borderRadius.full,
   },
   blurredTileMore: {
     width: 80,
     height: 80,
-    borderRadius: 40,
+    borderRadius: borderRadius.avatarLg,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -688,7 +665,7 @@ const styles = StyleSheet.create({
   paywallButtonText: {
     ...typography.button,
     color: colors.white,
-    fontSize: 16,
+    ...typography.body,
   },
   paywallLink: {
     marginTop: spacing.md,

@@ -9,8 +9,8 @@ import {
   TouchableOpacity,
   AppState,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../services/api/apiClient';
 import { ENDPOINTS } from '../../constants/endpoints';
@@ -82,7 +82,7 @@ export default function IncognitoScreen({ navigation }: any) {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['bottom' as any]}>
+      <SafeAreaView style={styles.safeArea} edges={['bottom']}>
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
@@ -94,7 +94,7 @@ export default function IncognitoScreen({ navigation }: any) {
 
   if (!isPremium) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['bottom' as any]}>
+      <SafeAreaView style={styles.safeArea} edges={['bottom']}>
         <View style={styles.header}>
           <TouchableOpacity onPress={() => navigation.goBack()}>
             <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
@@ -103,7 +103,7 @@ export default function IncognitoScreen({ navigation }: any) {
           <View style={{ width: 24 }} />
         </View>
         <View style={styles.center}>
-          <Text style={{ fontSize: 56, marginBottom: spacing.md }}>🕵️</Text>
+          <Ionicons name="eye-off-outline" size={56} color={colors.primary} style={{ marginBottom: spacing.md }} />
           <Text style={typography.h2}>Premium Feature</Text>
           <Text
             style={[
@@ -132,10 +132,10 @@ export default function IncognitoScreen({ navigation }: any) {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['bottom' as any]}>
+    <SafeAreaView style={styles.safeArea} edges={['bottom']}>
       <View style={styles.content}>
         <View style={styles.iconSection}>
-          <Text style={styles.icon}>🕵️</Text>
+          <Ionicons name="eye-off-outline" size={56} color={colors.primary} />
           <Text style={styles.title}>Incognito Mode</Text>
         </View>
 
@@ -215,7 +215,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xl,
   },
   icon: {
-    fontSize: 56,
+    ...typography.display,
     marginBottom: spacing.md,
   },
   title: {

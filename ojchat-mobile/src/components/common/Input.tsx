@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { View, TextInput, Text, StyleSheet, ViewStyle, TouchableOpacity } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { borderRadius } from '../../theme/borderRadius';
@@ -21,6 +22,8 @@ interface InputProps {
   onSubmitEditing?: () => void;
   disabled?: boolean;
   showClear?: boolean;
+  textContentType?: 'none' | 'username' | 'password' | 'emailAddress';
+  autoComplete?: 'off' | 'username' | 'password' | 'email';
 }
 
 export const Input: React.FC<InputProps> = ({
@@ -39,6 +42,8 @@ export const Input: React.FC<InputProps> = ({
   onSubmitEditing,
   disabled,
   showClear,
+  textContentType,
+  autoComplete,
 }) => {
   const [focused, setFocused] = useState(false);
   const [secureVisible, setSecureVisible] = useState(false);
@@ -70,19 +75,24 @@ export const Input: React.FC<InputProps> = ({
           editable={!disabled}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
+          textContentType={textContentType}
+          autoComplete={autoComplete}
         />
         <View style={styles.actions}>
           {secureTextEntry && (
             <TouchableOpacity
               onPress={() => setSecureVisible(!secureVisible)}
               style={styles.actionButton}
+              accessibilityRole="button"
+              accessibilityLabel={secureVisible ? 'Hide password' : 'Show password'}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Text style={styles.actionText}>{secureVisible ? '🙈' : '👁'}</Text>
+              <Ionicons name={secureVisible ? 'eye-off-outline' : 'eye-outline'} size={20} color={colors.gray500} />
             </TouchableOpacity>
           )}
           {showClear && value.length > 0 && (
             <TouchableOpacity onPress={() => onChangeText('')} style={styles.actionButton}>
-              <Text style={styles.actionClear}>✕</Text>
+              <Ionicons name="close" size={18} color={colors.gray400} />
             </TouchableOpacity>
           )}
         </View>
@@ -120,8 +130,8 @@ const styles = StyleSheet.create({
   multiline: { minHeight: 100, textAlignVertical: 'top' },
   actions: { flexDirection: 'row', position: 'absolute', right: spacing.sm },
   actionButton: { padding: spacing.xs },
-  actionText: { fontSize: 16 },
-  actionClear: { fontSize: 14, color: colors.gray400, fontWeight: '700' },
+  actionText: typography.body,
+  actionClear: { ...typography.caption, color: colors.gray400, fontWeight: '700' },
   charCount: { ...typography.small, color: colors.gray400, textAlign: 'right', marginTop: 2 },
   errorText: { ...typography.small, color: colors.error, marginTop: spacing.xs },
 });

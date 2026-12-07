@@ -56,7 +56,9 @@ export const ConversationItem: React.FC<ConversationItemProps> = memo(
   (prev, next) =>
     prev.conversation.id === next.conversation.id &&
     prev.conversation.unreadCount === next.conversation.unreadCount &&
-    prev.conversation.lastMessage?.content === next.conversation.lastMessage?.content,
+    prev.conversation.lastMessage?.content === next.conversation.lastMessage?.content &&
+    prev.conversation.lastMessage?.createdAt === next.conversation.lastMessage?.createdAt &&
+    prev.conversation.participantNames === next.conversation.participantNames,
 );
 
 const styles = StyleSheet.create({

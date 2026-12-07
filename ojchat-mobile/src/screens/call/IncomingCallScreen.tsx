@@ -16,6 +16,7 @@ import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { useAppStore } from '../../store';
 import { apiClient } from '../../services/api/apiClient';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { ENDPOINTS } from '../../constants/endpoints';
 import { logger } from '../../utils/logger';
 import { Avatar } from '../../components/common/Avatar';
@@ -47,7 +48,7 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
   const token = useAppStore((state) => state.token);
   const { width: screenWidth } = useWindowDimensions();
   const avatarSize = Math.min(120, screenWidth * 0.3);
-  const buttonSize = Math.min(70, screenWidth * 0.18);
+  const buttonSize = Math.max(44, Math.min(70, screenWidth * 0.18));
 
   const handleDecline = () => {
     if (callId) {
@@ -122,6 +123,8 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
               style={styles.declineButton}
               onPress={handleDecline}
               activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Decline incoming call"
             >
               <View
                 style={[
@@ -134,7 +137,7 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
                   },
                 ]}
               >
-                <Text style={styles.actionIconText}>✕</Text>
+                <Ionicons name="close" size={28} color={colors.white} />
               </View>
               <Text style={styles.actionLabel}>Decline</Text>
             </TouchableOpacity>
@@ -143,6 +146,8 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
               style={styles.acceptButton}
               onPress={handleAccept}
               activeOpacity={0.8}
+              accessibilityRole="button"
+              accessibilityLabel="Accept incoming call"
             >
               <View
                 style={[
@@ -155,7 +160,7 @@ export const IncomingCallScreen: React.FC<IncomingCallScreenProps> = ({ navigati
                   },
                 ]}
               >
-                <Text style={styles.actionIconText}>📞</Text>
+                <Ionicons name="call" size={28} color={colors.white} />
               </View>
               <Text style={styles.actionLabel}>Accept</Text>
             </TouchableOpacity>
@@ -175,7 +180,7 @@ const styles = StyleSheet.create({
   },
   overlay: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(26, 26, 46, 0.85)',
+    backgroundColor: colors.darkSurface,
   },
   content: {
     flex: 1,
@@ -206,7 +211,7 @@ const styles = StyleSheet.create({
   },
   callType: {
     ...typography.caption,
-    color: 'rgba(255, 255, 255, 0.7)',
+    color: colors.whiteOverlaySoft,
     marginBottom: spacing.xxl,
   },
   actions: {
@@ -227,7 +232,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.sm,
   },
   actionIconText: {
-    fontSize: 28,
+    ...typography.h3,
     color: colors.white,
   },
   actionLabel: {

@@ -54,10 +54,12 @@ export const Button: React.FC<ButtonProps> = ({
 
 const styles = StyleSheet.create({
   base: {
-    borderRadius: borderRadius.md,
+    borderRadius: borderRadius.button,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
+    minHeight: 44,
+    marginBottom: 8,
   },
   primary: { backgroundColor: colors.primary },
   secondary: { backgroundColor: colors.secondary },
@@ -72,7 +74,7 @@ const styles = StyleSheet.create({
   secondaryText: { color: colors.white },
   outlineText: { color: colors.primary },
   ghostText: { color: colors.primary },
-  smallText: { fontSize: 14 },
-  mediumText: { fontSize: 16 },
-  largeText: { fontSize: 18 },
+  smallText: typography.caption,
+  mediumText: typography.button,
+  largeText: typography.h4,
 });

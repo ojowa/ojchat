@@ -4,9 +4,9 @@ import {
   Text,
   StyleSheet,
   TouchableOpacity,
-  SafeAreaView,
   RefreshControl,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { FlashList } from '@shopify/flash-list';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../services/api/apiClient';
@@ -18,6 +18,7 @@ import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 
 import { logger } from '../../utils/logger';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 type NotificationType = 'match' | 'message' | 'like' | 'call' | 'system';
 
 /**
@@ -81,15 +82,15 @@ const TYPE_COLORS: Record<NotificationType, string> = {
 const getIcon = (type: NotificationType): string => {
   switch (type) {
     case 'match':
-      return '❤️';
+      return 'heart';
     case 'message':
-      return '💬';
+      return 'chatbubble';
     case 'like':
-      return '👍';
+      return 'thumbs-up';
     case 'call':
-      return '📞';
+      return 'call';
     case 'system':
-      return '⚙️';
+      return 'settings';
   }
 };
 
@@ -169,9 +170,12 @@ const NotificationsScreen: React.FC = ({ navigation }: any) => {
         style={[styles.notificationItem, !read && styles.unreadItem]}
         activeOpacity={0.7}
         onPress={() => handleNotificationPress(item)}
+        accessibilityRole="button"
+        accessibilityLabel={`${read ? 'Read' : 'Unread'} notification: ${item.title}`}
+        accessibilityState={{ selected: !read }}
       >
         <View style={[styles.iconCircle, { backgroundColor: TYPE_COLORS[type] + '20' }]}>
-          <Text style={styles.iconText}>{getIcon(type)}</Text>
+          <Ionicons name={getIcon(type) as any} size={20} color={TYPE_COLORS[type]} />
         </View>
         <View style={styles.content}>
           <Text style={[styles.title, !read && styles.unreadTitle]} numberOfLines={1}>
@@ -190,14 +194,19 @@ const NotificationsScreen: React.FC = ({ navigation }: any) => {
 
   const renderEmpty = () => (
     <View style={styles.emptyContainer}>
-      <Text style={styles.emptyEmoji}>🔔</Text>
+      <Ionicons name="notifications-outline" size={48} color={colors.primary} />
       <Text style={styles.emptyTitle}>No notifications yet</Text>
       <Text style={styles.emptySubtitle}>When you get notifications, they'll show up here</Text>
     </View>
   );
 
   const renderHeader = () => (
-    <TouchableOpacity style={styles.markAllButton} onPress={markAllAsRead}>
+    <TouchableOpacity
+      style={styles.markAllButton}
+      onPress={markAllAsRead}
+      accessibilityRole="button"
+      accessibilityLabel="Mark all notifications as read"
+    >
       <Text style={styles.markAllText}>Mark all as read</Text>
     </TouchableOpacity>
   );
@@ -206,14 +215,6 @@ const NotificationsScreen: React.FC = ({ navigation }: any) => {
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.header}>
-        <Text style={styles.headerTitle}>Notifications</Text>
-        {unreadCount > 0 && (
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>{unreadCount}</Text>
-          </View>
-        )}
-      </View>
       {isError ? (
         <ErrorState message="Couldn't load notifications." onRetry={() => refetch()} />
       ) : (
@@ -278,6 +279,8 @@ const styles = StyleSheet.create({
   },
   markAllButton: {
     alignSelf: 'flex-end',
+    minHeight: 44,
+    justifyContent: 'center',
     paddingHorizontal: spacing.lg,
     paddingVertical: spacing.sm,
   },
@@ -301,13 +304,13 @@ const styles = StyleSheet.create({
   iconCircle: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: borderRadius.full,
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: spacing.md,
   },
   iconText: {
-    fontSize: 20,
+    ...typography.h3,
   },
   content: {
     flex: 1,
@@ -343,7 +346,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xxl,
   },
   emptyEmoji: {
-    fontSize: 64,
+    ...typography.displayLarge,
     marginBottom: spacing.md,
   },
   emptyTitle: {

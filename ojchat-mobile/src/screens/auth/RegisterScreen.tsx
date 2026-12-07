@@ -319,7 +319,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) =>
               accessibilityState={{ checked: termsAccepted }}
             >
               <View style={[styles.checkbox, termsAccepted && styles.checkboxChecked]}>
-                {termsAccepted && <Text style={styles.checkmark}>✓</Text>}
+                {termsAccepted && <Ionicons name="checkmark" size={14} color={colors.white} />}
               </View>
               <Text style={styles.termsText}>
                 I agree to the{' '}
@@ -353,7 +353,7 @@ export const RegisterScreen: React.FC<RegisterScreenProps> = ({ navigation }) =>
             <Button
               title="Already have an account? Sign In"
               variant="ghost"
-              onPress={() => navigation.goBack()}
+              onPress={() => navigation.navigate('Login')}
               style={styles.signInButton}
             />
           </View>
@@ -378,7 +378,7 @@ const styles = StyleSheet.create({
   brandMark: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
@@ -392,7 +392,7 @@ const styles = StyleSheet.create({
   title: {
     ...typography.h1,
     color: colors.white,
-    fontSize: 30,
+    ...typography.title,
     lineHeight: 36,
     marginTop: spacing.lg,
     marginBottom: spacing.xs,
@@ -407,7 +407,7 @@ const styles = StyleSheet.create({
     marginTop: -spacing.lg,
     padding: spacing.lg,
     backgroundColor: colors.white,
-    borderRadius: 24,
+    borderRadius: borderRadius.bottomSheet,
     borderWidth: 1,
     borderColor: colors.gray100,
     shadowColor: colors.textPrimary,
@@ -453,11 +453,11 @@ const styles = StyleSheet.create({
   strengthTrack: {
     width: 64,
     height: 5,
-    borderRadius: 3,
+    borderRadius: borderRadius.sm,
     overflow: 'hidden',
     backgroundColor: colors.gray100,
   },
-  strengthBar: { height: '100%', borderRadius: 3 },
+  strengthBar: { height: '100%', borderRadius: borderRadius.sm },
   strengthText: { ...typography.small, fontWeight: '600' },
   termsRow: {
     flexDirection: 'row',
@@ -469,7 +469,7 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 24,
     height: 24,
-    borderRadius: 7,
+    borderRadius: borderRadius.sm,
     borderWidth: 2,
     borderColor: colors.border,
     alignItems: 'center',
@@ -478,7 +478,7 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   checkboxChecked: { backgroundColor: colors.primary, borderColor: colors.primary },
-  checkmark: { color: colors.white, fontSize: 14, fontWeight: '700' },
+  checkmark: { ...typography.caption, color: colors.white, fontWeight: '700' },
   termsText: { ...typography.caption, color: colors.textSecondary, flex: 1, lineHeight: 21 },
   termsLink: { color: colors.primary, fontWeight: '600' },
   errorBanner: {

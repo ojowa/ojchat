@@ -114,7 +114,7 @@ const styles = StyleSheet.create({
   radio: {
     width: 20,
     height: 20,
-    borderRadius: 10,
+    borderRadius: borderRadius.input,
     borderWidth: 2,
     borderColor: colors.gray300,
     alignItems: 'center',
@@ -122,7 +122,7 @@ const styles = StyleSheet.create({
     marginRight: spacing.md,
   },
   radioSelected: { borderColor: colors.primary },
-  radioInner: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.primary },
+  radioInner: { width: 10, height: 10, borderRadius: borderRadius.full, backgroundColor: colors.primary },
   optionText: { ...typography.body, color: colors.textPrimary },
   textInput: {
     borderWidth: 1,

@@ -183,7 +183,7 @@ const styles = StyleSheet.create({
   circle: {
     width: 160,
     height: 160,
-    borderRadius: 80,
+    borderRadius: borderRadius.full,
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -221,7 +221,7 @@ const styles = StyleSheet.create({
   dotIndicator: {
     width: 8,
     height: 8,
-    borderRadius: 4,
+    borderRadius: borderRadius.sm,
     backgroundColor: colors.gray200,
   },
   activeDot: {

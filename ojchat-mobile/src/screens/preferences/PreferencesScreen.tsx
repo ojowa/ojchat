@@ -219,7 +219,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.full,
     gap: 3,
   },
-  proBadgeText: { color: colors.white, fontSize: 9, fontWeight: '800' },
+  proBadgeText: { ...typography.micro, color: colors.white },
   filterLabel: { ...typography.body, color: colors.textSecondary, marginBottom: spacing.sm },
   filterRow: {
     flexDirection: 'row',

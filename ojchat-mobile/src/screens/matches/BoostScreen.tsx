@@ -7,7 +7,9 @@ import {
   Alert,
   ActivityIndicator,
   AppState,
+  ScrollView,
 } from 'react-native';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '../../services/api/apiClient';
@@ -122,7 +124,7 @@ export default function BoostScreen() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={styles.safeArea} edges={['bottom' as any]}>
+      <SafeAreaView style={styles.safeArea} edges={['bottom']}>
         <View style={styles.center}>
           <ActivityIndicator size="large" color={colors.primary} />
         </View>
@@ -134,10 +136,10 @@ export default function BoostScreen() {
   const isActive = activeBoost && new Date(activeBoost.expiresAt).getTime() > Date.now();
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={['bottom' as any]}>
-      <View style={styles.content}>
+    <SafeAreaView style={styles.safeArea} edges={['bottom']}>
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
         <View style={styles.headerSection}>
-          <Text style={styles.icon}>⚡</Text>
+          <Ionicons name="flash" size={64} color={colors.primary} />
           <Text style={styles.title}>Profile Boost</Text>
           <Text style={styles.subtitle}>
             {isActive
@@ -200,7 +202,7 @@ export default function BoostScreen() {
                 ? 'Boost Active'
                 : !isPremium
                   ? 'Upgrade to Boost'
-                  : '⚡ Activate Boost'}
+                  : 'Activate Boost'}
           </Text>
         </TouchableOpacity>
 
@@ -212,7 +214,7 @@ export default function BoostScreen() {
             <Text style={styles.upgradeText}>View Plans</Text>
           </TouchableOpacity>
         )}
-      </View>
+      </ScrollView>
     </SafeAreaView>
   );
 }
@@ -228,7 +230,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   content: {
-    flex: 1,
+    flexGrow: 1,
     padding: spacing.lg,
   },
   headerSection: {
@@ -236,7 +238,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xl,
   },
   icon: {
-    fontSize: 64,
+    ...typography.displayLarge,
     marginBottom: spacing.md,
   },
   title: {
@@ -265,7 +267,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xs,
   },
   countdownTimer: {
-    fontSize: 48,
+    ...typography.iconLarge,
     fontWeight: '700',
     color: colors.primary,
     fontVariant: ['tabular-nums'],
@@ -296,7 +298,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   statValue: {
-    fontSize: 28,
+    ...typography.h3,
     fontWeight: '700',
     color: colors.textPrimary,
   },

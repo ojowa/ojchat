@@ -54,6 +54,7 @@ const WelcomeScreen: React.FC = () => {
               <Text
                 variant="h1"
                 style={[styles.logoText, { fontSize: Math.min(36, screenWidth * 0.09) }]}
+                maxFontSizeMultiplier={1.5}
               >
                 OJChat
               </Text>
@@ -61,7 +62,7 @@ const WelcomeScreen: React.FC = () => {
           </View>
 
           <View style={styles.textArea}>
-            <Text variant="h1" style={styles.heading} accessibilityRole="header">
+            <Text variant="h1" style={styles.heading} accessibilityRole="header" maxFontSizeMultiplier={1.5}>
               Welcome to OJChat
             </Text>
             <Text variant="body" style={styles.subtitle}>

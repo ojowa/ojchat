@@ -232,7 +232,7 @@ const styles = StyleSheet.create({
     right: 0,
     padding: spacing.md,
     paddingBottom: spacing.lg,
-    backgroundColor: 'rgba(0,0,0,0.6)',
+    backgroundColor: colors.overlayHeavy,
   },
   topRow: {
     flexDirection: 'row',
@@ -242,12 +242,12 @@ const styles = StyleSheet.create({
   },
   nameRow: { flexDirection: 'row', alignItems: 'center', flex: 1 },
   name: { ...typography.h3, color: colors.white },
-  city: { ...typography.body, color: 'rgba(255,255,255,0.8)' },
-  bio: { ...typography.caption, color: 'rgba(255,255,255,0.9)', marginBottom: spacing.xs },
+  city: { ...typography.body, color: colors.whiteOverlaySoft },
+  bio: { ...typography.caption, color: colors.whiteOverlaySoft, marginBottom: spacing.xs },
   interestsRow: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.xs },
   moreInterests: { ...typography.small, color: colors.whiteOverlaySoft, alignSelf: 'center' },
   scoreContainer: { alignItems: 'center' },
-  scoreLabel: { ...typography.small, color: 'rgba(255,255,255,0.8)', marginTop: 2 },
+  scoreLabel: { ...typography.small, color: colors.whiteOverlaySoft, marginTop: 2 },
   actionButtons: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -258,7 +258,7 @@ const styles = StyleSheet.create({
   actionButton: {
     width: 56,
     height: 56,
-    borderRadius: 28,
+    borderRadius: borderRadius.lg,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 2,

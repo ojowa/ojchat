@@ -1,5 +1,6 @@
 import React, { useCallback } from 'react';
-import { View, Text, StyleSheet, ScrollView, SafeAreaView, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { apiClient } from '../../services/api/apiClient';
 import { ErrorState } from '../../components/common/ErrorState';
@@ -12,6 +13,7 @@ import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
 
 import { logger } from '../../utils/logger';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 interface Transaction {
   id: string;
   type: string;
@@ -29,13 +31,13 @@ interface WalletData {
 
 const SuperLikeIcon: React.FC = () => (
   <View style={styles.iconContainer}>
-    <Text style={styles.iconStar}>★</Text>
+    <Ionicons name="star" size={18} color={colors.warning} />
   </View>
 );
 
 const BoostIcon: React.FC = () => (
   <View style={styles.iconContainer}>
-    <Text style={styles.iconBolt}>⚡</Text>
+    <Ionicons name="flash" size={18} color={colors.primary} />
   </View>
 );
 
@@ -115,10 +117,6 @@ const WalletScreen: React.FC = () => {
           />
         }
       >
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Wallet</Text>
-        </View>
-
         {isErrorWallet ? (
           <ErrorState message="Couldn't load your wallet." onRetry={() => refetchWallet()} />
         ) : (
@@ -201,18 +199,18 @@ const styles = StyleSheet.create({
   },
   balanceLabel: {
     ...typography.caption,
-    color: 'rgba(255,255,255,0.8)',
+    color: colors.whiteOverlaySoft,
     marginBottom: spacing.xs,
   },
   balanceAmount: {
-    fontSize: 48,
+    ...typography.iconLarge,
     fontWeight: '700',
     color: colors.white,
     lineHeight: 56,
   },
   balanceUnit: {
     ...typography.body,
-    color: 'rgba(255,255,255,0.9)',
+    color: colors.whiteOverlaySoft,
     marginTop: spacing.xs,
   },
   sectionTitle: {
@@ -240,18 +238,18 @@ const styles = StyleSheet.create({
   iconContainer: {
     width: 48,
     height: 48,
-    borderRadius: 24,
+    borderRadius: borderRadius.bottomSheet,
     backgroundColor: colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: spacing.sm,
   },
   iconStar: {
-    fontSize: 24,
+    ...typography.h2,
     color: colors.warning,
   },
   iconBolt: {
-    fontSize: 24,
+    ...typography.h2,
     color: colors.secondary,
   },
   powerUpLabel: {

@@ -3,6 +3,8 @@ import { View, Text, StyleSheet, TouchableOpacity } from 'react-native';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import Ionicons from 'react-native-vector-icons/Ionicons';
+import { borderRadius } from '../../theme/borderRadius';
 
 interface ErrorStateProps {
   message?: string;
@@ -19,7 +21,7 @@ export const ErrorState: React.FC<ErrorStateProps> = ({
 }) => {
   return (
     <View style={[styles.container, compact && styles.compact]}>
-      <Text style={styles.icon}>⚠️</Text>
+      <Ionicons name="alert-circle" size={32} color={colors.error} />
       <Text style={styles.message}>{message}</Text>
       {onRetry ? (
         <TouchableOpacity style={styles.button} onPress={onRetry} accessibilityRole="button">
@@ -41,7 +43,7 @@ const styles = StyleSheet.create({
     padding: spacing.md,
   },
   icon: {
-    fontSize: 36,
+    ...typography.displaySmall,
     marginBottom: spacing.sm,
   },
   message: {
@@ -54,7 +56,7 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.lg,
     backgroundColor: colors.primary,
-    borderRadius: 8,
+    borderRadius: borderRadius.md,
   },
   buttonText: {
     ...typography.body,

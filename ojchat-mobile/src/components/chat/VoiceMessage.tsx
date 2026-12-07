@@ -15,6 +15,7 @@ import RNFS from 'react-native-fs';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import { borderRadius } from '../../theme/borderRadius';
 import { useAppStore } from '../../store';
 import { getMediaSource } from '../../utils/mediaSource';
 import { logger } from '../../utils/logger';
@@ -236,10 +237,10 @@ export const VoiceMessage: React.FC<VoiceMessageProps> = ({ url, duration, isOwn
                     }),
                     backgroundColor: isActive
                       ? isOwn
-                        ? 'rgba(255,255,255,0.9)'
+                        ? colors.whiteOverlaySoft
                         : colors.primary
                       : isOwn
-                        ? 'rgba(255,255,255,0.3)'
+                        ? colors.whiteOverlayHeavy
                         : colors.gray300,
                   },
                 ]}
@@ -268,15 +269,15 @@ const styles = StyleSheet.create({
   playButton: {
     width: 36,
     height: 36,
-    borderRadius: 18,
+    borderRadius: borderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
   },
   playIconContainer: {
     width: 36,
     height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    borderRadius: borderRadius.full,
+    backgroundColor: colors.whiteOverlayMedium,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -291,13 +292,13 @@ const styles = StyleSheet.create({
   },
   waveformBar: {
     width: 3,
-    borderRadius: 1.5,
+    borderRadius: borderRadius.xs,
     minHeight: 4,
   },
   duration: {
     ...typography.small,
     marginTop: 2,
   },
-  ownText: { color: 'rgba(255,255,255,0.7)' },
+  ownText: { color: colors.whiteOverlaySoft },
   otherText: { color: colors.textSecondary },
 });

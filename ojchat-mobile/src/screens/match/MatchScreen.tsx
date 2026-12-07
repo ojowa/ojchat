@@ -5,10 +5,10 @@ import {
   StyleSheet,
   Animated,
   TouchableOpacity,
-  SafeAreaView,
   useWindowDimensions,
   ScrollView,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
@@ -75,7 +75,7 @@ const MatchScreen: React.FC<RootStackScreenProps<'Match'>> = ({ navigation, rout
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <ScrollView contentContainerStyle={styles.container}>
+      <ScrollView contentContainerStyle={styles.container} showsVerticalScrollIndicator={false}>
         <Animated.Text style={[styles.matchTitle, { transform: [{ scale: scaleAnim }] }]}>
           It's a Match!
         </Animated.Text>
@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.primary,
   },
   container: {
-    flex: 1,
+    flexGrow: 1,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   icebreakerBubble: {
-    backgroundColor: 'rgba(255,255,255,0.15)',
+    backgroundColor: colors.whiteOverlay,
     borderRadius: borderRadius.md,
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,

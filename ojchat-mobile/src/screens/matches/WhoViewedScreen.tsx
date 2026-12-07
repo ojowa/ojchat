@@ -100,14 +100,6 @@ export const WhoViewedScreen: React.FC<RootStackScreenProps<'WhoViewed'>> = ({ n
   if (!isPremium) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.header}>
-          <TouchableOpacity onPress={() => navigation.goBack()}>
-            <Ionicons name="arrow-back" size={24} color={colors.textPrimary} />
-          </TouchableOpacity>
-          <Text style={styles.headerTitle}>Who Viewed You</Text>
-          <View style={{ width: 24 }} />
-        </View>
-
         <View style={styles.premiumContainer}>
           <View style={styles.lockedOverlay}>
             {viewers.slice(0, 3).map((v, i) => (
@@ -263,7 +255,7 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     marginBottom: spacing.sm,
   },
-  avatar: { width: 50, height: 50, borderRadius: 25 },
+  avatar: { width: 50, height: 50, borderRadius: borderRadius.full },
   avatarPlaceholder: {
     backgroundColor: colors.gray200,
     alignItems: 'center',
@@ -276,7 +268,7 @@ const styles = StyleSheet.create({
   unreadDot: {
     width: 6,
     height: 6,
-    borderRadius: 3,
+    borderRadius: borderRadius.sm,
     backgroundColor: colors.primary,
     marginLeft: spacing.xs,
   },
@@ -326,12 +318,12 @@ const styles = StyleSheet.create({
     borderRadius: borderRadius.md,
     opacity: 0.5,
   },
-  blurredAvatar: { width: 50, height: 50, borderRadius: 25 },
+  blurredAvatar: { width: 50, height: 50, borderRadius: borderRadius.full },
   blurredLine: {
     height: 14,
     width: '80%',
     backgroundColor: colors.gray200,
-    borderRadius: 4,
+    borderRadius: borderRadius.sm,
     marginBottom: spacing.xs,
   },
   lockIconContainer: {
@@ -340,7 +332,7 @@ const styles = StyleSheet.create({
     top: '50%',
     transform: [{ translateY: -20 }],
     backgroundColor: colors.white,
-    borderRadius: 30,
+    borderRadius: borderRadius.full,
     padding: spacing.sm,
     elevation: 4,
     shadowColor: colors.black,

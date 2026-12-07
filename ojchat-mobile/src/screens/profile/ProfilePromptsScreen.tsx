@@ -270,7 +270,7 @@ const styles = StyleSheet.create({
   checkbox: {
     width: 26,
     height: 26,
-    borderRadius: 13,
+    borderRadius: borderRadius.card,
     borderWidth: 2,
     borderColor: colors.gray300,
     justifyContent: 'center',

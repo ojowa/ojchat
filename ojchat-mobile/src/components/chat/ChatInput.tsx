@@ -127,7 +127,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   const handleAttach = async () => {
     Alert.alert('Attach', 'Choose an option', [
       {
-        text: '📷 Camera',
+        text: 'Camera',
         onPress: async () => {
           if (Platform.OS === 'android') {
             const result = await PermissionsAndroid.request(
@@ -141,7 +141,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         },
       },
       {
-        text: '🖼️ Gallery',
+        text: 'Gallery',
         onPress: async () => {
           const response = await launchImageLibrary({ mediaType: 'photo', quality: 0.8 });
           const uri = response.didCancel ? undefined : response.assets?.[0]?.uri;
@@ -149,11 +149,11 @@ export const ChatInput: React.FC<ChatInputProps> = ({
         },
       },
       {
-        text: isRecording ? '⏹️ Stop Recording' : '🎤 Voice Message',
+        text: isRecording ? 'Stop Recording' : 'Voice Message',
         onPress: isRecording ? stopRecording : startRecording,
       },
       {
-        text: '😎 GIF',
+        text: 'GIF',
         onPress: () => {
           // Placeholder — in production, open GIF picker
           Alert.alert('GIF', 'GIF picker coming soon');
@@ -173,28 +173,49 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               {replyTo.content}
             </Text>
           </View>
-          <TouchableOpacity onPress={onCancelReply}>
+          <TouchableOpacity
+            onPress={onCancelReply}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel reply"
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
             <Ionicons name="close" size={18} color={colors.gray400} />
           </TouchableOpacity>
         </View>
       )}
       {isRecording ? (
         <View style={styles.recordingRow}>
-          <TouchableOpacity onPress={cancelRecording} style={styles.cancelRecordButton}>
+          <TouchableOpacity
+            onPress={cancelRecording}
+            style={styles.cancelRecordButton}
+            accessibilityRole="button"
+            accessibilityLabel="Cancel recording"
+          >
             <Ionicons name="close" size={22} color={colors.error} />
           </TouchableOpacity>
           <Animated.View style={[styles.recordingDot, { transform: [{ scale: pulseAnim }] }]} />
           <Text style={styles.recordingTime}>{formatRecordingTime(recordingDuration)}</Text>
           <View style={styles.recordingSpacer} />
-          <TouchableOpacity onPress={stopRecording} style={styles.stopRecordButton}>
+          <TouchableOpacity
+            onPress={stopRecording}
+            style={styles.stopRecordButton}
+            accessibilityRole="button"
+            accessibilityLabel="Send voice message"
+          >
             <Ionicons name="stop" size={20} color={colors.white} />
             <Text style={styles.stopRecordText}>Send</Text>
           </TouchableOpacity>
         </View>
       ) : (
         <View style={styles.inputRow}>
-          <TouchableOpacity style={styles.attachButton} onPress={handleAttach} activeOpacity={0.7}>
-            <Text style={styles.attachIcon}>+</Text>
+          <TouchableOpacity
+            style={styles.attachButton}
+            onPress={handleAttach}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Attach photo, camera, or voice message"
+          >
+            <Ionicons name="add" size={22} color={colors.primary} />
           </TouchableOpacity>
           <TextInput
             style={styles.input}
@@ -213,6 +234,9 @@ export const ChatInput: React.FC<ChatInputProps> = ({
             onPress={handleSend}
             disabled={!text.trim()}
             activeOpacity={0.7}
+            accessibilityRole="button"
+            accessibilityLabel="Send message"
+            accessibilityState={{ disabled: !text.trim() }}
           >
             <Text style={styles.sendIcon}>↑</Text>
           </TouchableOpacity>
@@ -236,15 +260,15 @@ const styles = StyleSheet.create({
   replyPreviewText: { ...typography.caption, color: colors.textSecondary },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end', padding: spacing.sm },
   attachButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.gray100,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.sm,
   },
-  attachIcon: { fontSize: 22, color: colors.primary, fontWeight: '700' },
+  attachIcon: { ...typography.titleSmall, color: colors.primary },
   input: {
     flex: 1,
     ...typography.body,
@@ -257,15 +281,15 @@ const styles = StyleSheet.create({
     marginRight: spacing.sm,
   },
   sendButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sendDisabled: { opacity: 0.5 },
-  sendIcon: { fontSize: 18, color: colors.white, fontWeight: '700' },
+  sendIcon: { ...typography.h4, color: colors.white },
   recordingRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -273,9 +297,9 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   cancelRecordButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.gray100,
     alignItems: 'center',
     justifyContent: 'center',
@@ -283,7 +307,7 @@ const styles = StyleSheet.create({
   recordingDot: {
     width: 10,
     height: 10,
-    borderRadius: 5,
+    borderRadius: borderRadius.sm,
     backgroundColor: colors.error,
   },
   recordingTime: {

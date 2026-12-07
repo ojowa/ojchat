@@ -4,6 +4,8 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
 import { borderRadius } from '../../theme/borderRadius';
+import Ionicons from 'react-native-vector-icons/Ionicons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 interface CallControlButton {
   icon: string;
@@ -24,14 +26,22 @@ export const CallControls: React.FC<CallControlsProps> = ({
   variant = 'voice',
 }) => {
   const { width: screenWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const voiceButtonWidth = Math.max(60, Math.min(70, screenWidth * 0.18));
   const endCallSize = Math.max(60, Math.min(70, screenWidth * 0.18));
   const videoButtonSize = Math.max(44, Math.min(50, screenWidth * 0.13));
   const videoEndCallSize = Math.max(52, Math.min(60, screenWidth * 0.15));
+  const getIconName = (icon: string, label: string): string => {
+    if (label === 'Mute') return icon === 'muted' ? 'mic-off' : 'mic';
+    if (label === 'Speaker') return icon === 'enabled' ? 'volume-high' : 'volume-mute';
+    if (label === 'Switch Camera') return 'camera-reverse';
+    if (label === 'Switch to Audio') return 'call';
+    return 'ellipsis-horizontal';
+  };
 
   if (variant === 'video') {
     return (
-      <View style={styles.videoContainer}>
+      <View style={[styles.videoContainer, { paddingBottom: Math.max(insets.bottom, spacing.lg) }]}>
         <View style={styles.videoRow}>
           {buttons.map((btn, i) => (
             <TouchableOpacity
@@ -52,7 +62,11 @@ export const CallControls: React.FC<CallControlsProps> = ({
               accessibilityLabel={btn.label}
               accessibilityState={{ selected: btn.isActive }}
             >
-              <Text style={styles.videoIcon}>{btn.icon}</Text>
+              <Ionicons
+                name={getIconName(btn.icon, btn.label) as any}
+                size={22}
+                color={colors.white}
+              />
             </TouchableOpacity>
           ))}
           {endCallButton && (
@@ -71,7 +85,7 @@ export const CallControls: React.FC<CallControlsProps> = ({
               accessibilityRole="button"
               accessibilityLabel="End call"
             >
-              <Text style={styles.endCallIcon}>📞</Text>
+              <Ionicons name="call" size={26} color={colors.white} />
             </TouchableOpacity>
           )}
         </View>
@@ -80,7 +94,7 @@ export const CallControls: React.FC<CallControlsProps> = ({
   }
 
   return (
-    <View style={styles.voiceContainer}>
+    <View style={[styles.voiceContainer, { paddingBottom: Math.max(insets.bottom, spacing.xxl) }]}>
       <View style={styles.voiceRow}>
         {buttons.map((btn, i) => (
           <TouchableOpacity
@@ -97,7 +111,11 @@ export const CallControls: React.FC<CallControlsProps> = ({
             accessibilityLabel={btn.label}
             accessibilityState={{ selected: btn.isActive }}
           >
-            <Text style={styles.voiceIcon}>{btn.icon}</Text>
+            <Ionicons
+              name={getIconName(btn.icon, btn.label) as any}
+              size={28}
+              color={colors.white}
+            />
             <Text style={[styles.voiceLabel, btn.isActive && styles.voiceLabelActive]}>
               {btn.label}
             </Text>
@@ -116,7 +134,7 @@ export const CallControls: React.FC<CallControlsProps> = ({
           accessibilityRole="button"
           accessibilityLabel="End call"
         >
-          <Text style={styles.endCallIcon}>📞</Text>
+          <Ionicons name="call" size={26} color={colors.white} />
         </TouchableOpacity>
       )}
     </View>
@@ -124,7 +142,7 @@ export const CallControls: React.FC<CallControlsProps> = ({
 };
 
 const styles = StyleSheet.create({
-  voiceContainer: { alignItems: 'center', paddingBottom: spacing.xxl },
+  voiceContainer: { alignItems: 'center' },
   voiceRow: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -133,7 +151,7 @@ const styles = StyleSheet.create({
   },
   voiceButton: { alignItems: 'center' },
   voiceButtonActive: { opacity: 0.7 },
-  voiceIcon: { fontSize: 28, marginBottom: spacing.xs },
+  voiceIcon: { ...typography.h3, marginBottom: spacing.xs },
   voiceLabel: { ...typography.small, color: colors.whiteOverlaySoft },
   voiceLabelActive: { color: colors.white },
   voiceEndCall: { backgroundColor: colors.error, justifyContent: 'center', alignItems: 'center' },
@@ -151,7 +169,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   videoButtonActive: { backgroundColor: colors.whiteOverlayHeavy },
-  videoIcon: { fontSize: 22 },
+  videoIcon: typography.titleSmall,
   videoEndCall: { backgroundColor: colors.error, justifyContent: 'center', alignItems: 'center' },
-  endCallIcon: { fontSize: 26, transform: [{ rotate: '135deg' }] },
+  endCallIcon: { ...typography.h3, transform: [{ rotate: '135deg' }] },
 });

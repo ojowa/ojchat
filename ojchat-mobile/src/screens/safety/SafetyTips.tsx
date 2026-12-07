@@ -113,14 +113,14 @@ const styles = StyleSheet.create({
   iconContainer: {
     width: 44,
     height: 44,
-    borderRadius: 22,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.background,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.md,
   },
   icon: {
-    fontSize: 22,
+    ...typography.titleSmall,
   },
   textContainer: {
     flex: 1,

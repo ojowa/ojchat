@@ -1,5 +1,5 @@
 import React, { useEffect, useCallback, useState } from 'react';
-import { View, Text, StyleSheet, Alert } from 'react-native';
+import { View, Text, StyleSheet, Alert, TouchableOpacity } from 'react-native';
 import axios from 'axios';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useWebRTC } from '../../hooks/useWebRTC';
@@ -7,6 +7,7 @@ import { CallControls } from '../../components/call/CallControls';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import { borderRadius } from '../../theme/borderRadius';
 import { apiClient } from '../../services/api/apiClient';
 import { ENDPOINTS } from '../../constants/endpoints';
 import { logger } from '../../utils/logger';
@@ -117,13 +118,13 @@ export const ActiveVoiceCallScreen: React.FC<ActiveVoiceCallScreenProps> = ({
           variant="voice"
           buttons={[
             {
-              icon: isMuted ? '🔇' : '🎤',
+              icon: isMuted ? 'muted' : 'active',
               label: isMuted ? 'Unmute' : 'Mute',
               isActive: isMuted,
               onPress: toggleMute,
             },
             {
-              icon: isSpeakerEnabled ? '🔊' : '🔈',
+              icon: isSpeakerEnabled ? 'enabled' : 'disabled',
               label: 'Speaker',
               isActive: isSpeakerEnabled,
               onPress: toggleSpeaker,
@@ -133,9 +134,16 @@ export const ActiveVoiceCallScreen: React.FC<ActiveVoiceCallScreenProps> = ({
         />
 
         <View style={styles.switchContainer}>
-          <Text style={styles.switchText} onPress={handleSwitchToVideo}>
+          <TouchableOpacity
+            onPress={handleSwitchToVideo}
+            style={styles.switchButton}
+            accessibilityRole="button"
+            accessibilityLabel="Switch to video call"
+          >
+            <Text style={styles.switchText}>
             Switch to Video
-          </Text>
+            </Text>
+          </TouchableOpacity>
         </View>
       </View>
     </SafeAreaView>
@@ -143,7 +151,7 @@ export const ActiveVoiceCallScreen: React.FC<ActiveVoiceCallScreenProps> = ({
 };
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: colors.textPrimary },
+  container: { flex: 1, backgroundColor: colors.darkSurface },
   content: {
     flex: 1,
     justifyContent: 'space-between',
@@ -156,7 +164,7 @@ const styles = StyleSheet.create({
   avatar: {
     width: 120,
     height: 120,
-    borderRadius: 60,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.gray600,
     justifyContent: 'center',
     alignItems: 'center',
@@ -171,6 +179,7 @@ const styles = StyleSheet.create({
   },
   callStatus: { ...typography.caption, color: colors.success },
   switchContainer: { alignItems: 'center', paddingBottom: spacing.xxl },
+  switchButton: { minHeight: 44, justifyContent: 'center', paddingHorizontal: spacing.md },
   switchText: { ...typography.small, color: colors.secondary },
 });
 

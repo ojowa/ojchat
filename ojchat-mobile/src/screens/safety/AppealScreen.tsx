@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
   radio: {
     width: 20,
     height: 20,
-    borderRadius: 10,
+    borderRadius: borderRadius.input,
     borderWidth: 2,
     borderColor: colors.gray300,
     marginRight: spacing.md,

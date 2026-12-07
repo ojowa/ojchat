@@ -6,10 +6,10 @@ import {
   Platform,
   Text,
   TouchableOpacity,
-  useWindowDimensions,
   Alert,
 } from 'react-native';
 import axios from 'axios';
+import Ionicons from 'react-native-vector-icons/Ionicons';
 import { FlashList } from '@shopify/flash-list';
 import { useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect, useIsFocused } from '@react-navigation/native';
@@ -52,10 +52,10 @@ type FeedItem =
   | (CallEvent & { type: 'call'; senderId: string; conversationId: string; content: string });
 
 const CALL_STATUS_TEXT: Record<string, { icon: string; label: string }> = {
-  ringing: { icon: '📞', label: 'Call' },
-  ended: { icon: '📞', label: 'Call ended' },
-  rejected: { icon: '❌', label: 'Call declined' },
-  active: { icon: '📞', label: 'Call ended' },
+  ringing: { icon: '', label: 'Call' },
+  ended: { icon: '', label: 'Call ended' },
+  rejected: { icon: '', label: 'Call declined' },
+  active: { icon: '', label: 'Call ended' },
 };
 
 function formatDuration(seconds: number | null): string {
@@ -71,7 +71,7 @@ function callsToMessages(calls: CallEvent[], userId: string): FeedItem[] {
     const meta = CALL_STATUS_TEXT[call.status] || CALL_STATUS_TEXT.ended;
     const dur = formatDuration(call.duration);
     const typeLabel = call.callType === 'video' ? 'Video' : 'Voice';
-    const content = `${meta.icon} ${typeLabel} ${isOutgoing ? 'to' : 'from'} ${isOutgoing ? 'them' : 'you'}${call.status === 'ended' ? ' · ' + dur : call.status === 'rejected' ? '' : ''}`;
+    const content = `${meta.icon} ${typeLabel} ${isOutgoing ? 'to them' : 'from them'}${call.status === 'ended' ? ' · ' + dur : ''}`;
     return {
       ...call,
       type: 'call' as const,
@@ -130,12 +130,8 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
     }, [conversationId, setActiveChatId, socketManager]),
   );
 
-  const { height: screenHeight } = useWindowDimensions();
-  const { bottom: bottomInset } = useSafeAreaInsets();
-  // Measure the actual keyboard avoidance offset from the safe-area bottom
-  // inset instead of a magic-number fraction of screen height (audit M11).
-  // This correctly accounts for Dynamic Island, home indicators, and notches.
-  const keyboardOffset = Math.round(bottomInset || screenHeight * 0.1);
+  const { top: topInset } = useSafeAreaInsets();
+  const keyboardOffset = topInset;
   const { data, isLoading, isError, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } =
     useMessages(conversationId);
   const sendMessage = useSendMessage();
@@ -317,24 +313,29 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
             style={[styles.headerButton, !conversationId && styles.headerButtonDisabled]}
             onPress={handleVoiceCall}
             disabled={!conversationId}
+            accessibilityRole="button"
             accessibilityLabel="Start voice call"
+            accessibilityState={{ disabled: !conversationId }}
           >
-            <Text style={styles.headerButtonIcon}>📞</Text>
+            <Ionicons name="call" size={20} color={colors.primary} />
           </TouchableOpacity>
           <TouchableOpacity
             style={[styles.headerButton, !conversationId && styles.headerButtonDisabled]}
             onPress={handleVideoCall}
             disabled={!conversationId}
+            accessibilityRole="button"
             accessibilityLabel="Start video call"
+            accessibilityState={{ disabled: !conversationId }}
           >
-            <Text style={styles.headerButtonIcon}>📹</Text>
+            <Ionicons name="videocam" size={20} color={colors.primary} />
           </TouchableOpacity>
           <TouchableOpacity
             style={styles.headerButton}
             onPress={showHeaderMenu}
+            accessibilityRole="button"
             accessibilityLabel="More options"
           >
-            <Text style={styles.headerButtonIcon}>⋮</Text>
+            <Ionicons name="ellipsis-vertical" size={20} color={colors.textPrimary} />
           </TouchableOpacity>
         </View>
       ),
@@ -344,6 +345,8 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
             navigation.navigate('UserProfile', { userId: otherUserId, isMatched: true })
           }
           style={styles.headerTitleContainer}
+          accessibilityRole="button"
+          accessibilityLabel={`Open ${otherName}'s profile`}
         >
           {otherAvatar ? <MediaImage uri={otherAvatar} style={styles.headerAvatar} /> : null}
           <Text style={styles.headerTitleText} numberOfLines={1}>
@@ -580,7 +583,7 @@ export const ConversationScreen: React.FC<RootStackScreenProps<'Conversation'>> 
 
         inverted
         onEndReached={hasNextPage ? () => void fetchNextPage() : undefined}
-        ListFooterComponent={
+        ListHeaderComponent={
           <>
             {typingUsers.length > 0 ? (
               <View style={styles.typingContainer}>
@@ -634,17 +637,17 @@ const styles = StyleSheet.create({
   typingText: { ...typography.caption, color: colors.textSecondary, fontStyle: 'italic' },
   headerActions: { flexDirection: 'row', gap: spacing.sm },
   headerButton: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
+    width: 44,
+    height: 44,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.gray100,
     justifyContent: 'center',
     alignItems: 'center',
   },
   headerButtonDisabled: { opacity: 0.4 },
-  headerButtonIcon: { fontSize: 18 },
+  headerButtonIcon: typography.h4,
   headerTitleContainer: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
-  headerAvatar: { width: 28, height: 28, borderRadius: 14 },
+  headerAvatar: { width: 28, height: 28, borderRadius: borderRadius.avatarSm },
   headerTitleText: { ...typography.body, fontWeight: '600', maxWidth: 180 },
   callEvent: { alignSelf: 'center', marginVertical: spacing.sm, alignItems: 'center' },
   callEventText: { ...typography.caption, color: colors.textSecondary, textAlign: 'center' },

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { View, Text, StyleSheet, TextInput } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { View, Text, StyleSheet, TextInput, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button } from '../../components/common/Button';
 import { authApi } from '../../services/api/authApi';
@@ -21,6 +21,7 @@ export const OTPVerificationScreen: React.FC<OTPScreenProps> = ({ route, navigat
   const [resending, setResending] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const inputRefs = useRef<Array<TextInput | null>>([]);
 
   const setUser = useAppStore((s) => s.setUser);
   const setTokens = useAppStore((s) => s.setTokens);
@@ -28,7 +29,10 @@ export const OTPVerificationScreen: React.FC<OTPScreenProps> = ({ route, navigat
 
   const handleVerify = async () => {
     const code = otp.join('');
-    if (code.length !== 6) return;
+    if (code.length !== 6) {
+      setError('Enter the complete 6-digit code.');
+      return;
+    }
     setLoading(true);
     setError('');
     setNotice('');
@@ -71,30 +75,58 @@ export const OTPVerificationScreen: React.FC<OTPScreenProps> = ({ route, navigat
 
   return (
     <SafeAreaView style={styles.safeArea}>
-      <View style={styles.container}>
+      <KeyboardAvoidingView
+        style={styles.safeArea}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <ScrollView
+          contentContainerStyle={styles.container}
+          keyboardShouldPersistTaps="handled"
+        >
         <Text style={styles.title}>Verify Code</Text>
         <Text style={styles.subtitle}>Enter the 6-digit code sent to {identifier}</Text>
         <View style={styles.otpContainer}>
           {otp.map((digit, index) => (
             <TextInput
               key={index}
+              ref={(ref) => { inputRefs.current[index] = ref; }}
               style={styles.otpInput}
               value={digit}
               onChangeText={(text) => {
-                const newOtp = [...otp];
-                newOtp[index] = text.slice(-1);
-                setOtp(newOtp);
+                const cleaned = text.replace(/\D/g, '');
+                if (cleaned.length > 1) {
+                  const digits = cleaned.slice(0, 6).split('');
+                  const newOtp = [...otp];
+                  digits.forEach((digitValue, digitIndex) => {
+                    if (index + digitIndex < 6) newOtp[index + digitIndex] = digitValue;
+                  });
+                  setOtp(newOtp);
+                  inputRefs.current[Math.min(index + digits.length, 5)]?.focus();
+                } else {
+                  const newOtp = [...otp];
+                  newOtp[index] = cleaned.slice(-1);
+                  setOtp(newOtp);
+                  if (cleaned && index < 5) inputRefs.current[index + 1]?.focus();
+                }
                 setError('');
               }}
               keyboardType="number-pad"
-              maxLength={1}
+              maxLength={6}
+              textContentType="oneTimeCode"
               selectTextOnFocus
+              accessibilityLabel={`Digit ${index + 1} of verification code`}
+              maxFontSizeMultiplier={1.5}
             />
           ))}
         </View>
         {error ? <Text style={styles.error}>{error}</Text> : null}
         {notice ? <Text style={styles.notice}>{notice}</Text> : null}
-        <Button title="Verify" onPress={handleVerify} loading={loading} />
+        <Button
+          title="Verify"
+          onPress={handleVerify}
+          loading={loading}
+          disabled={otp.join('').length !== 6}
+        />
         <Button
           title={resending ? 'Sending…' : 'Resend Code'}
           variant="ghost"
@@ -106,7 +138,8 @@ export const OTPVerificationScreen: React.FC<OTPScreenProps> = ({ route, navigat
           variant="ghost"
           onPress={() => navigation.goBack()}
         />
-      </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };
@@ -135,7 +168,7 @@ const styles = StyleSheet.create({
   otpInput: {
     flex: 1,
     maxWidth: 56,
-    height: 56,
+    minHeight: 56,
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: borderRadius.md,

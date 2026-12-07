@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Input } from '../../components/common/Input';
@@ -64,7 +65,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
         style={styles.container}
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
-        <View style={styles.content}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={styles.title}>Welcome Back</Text>
           <Text style={styles.subtitle}>Sign in to continue</Text>
           <Input
@@ -74,6 +75,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
             onChangeText={setIdentifier}
             keyboardType="email-address"
             autoCapitalize="none"
+            textContentType="username"
+            autoComplete="username"
+            returnKeyType="next"
           />
           <Input
             label="Password"
@@ -81,6 +85,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
             value={password}
             onChangeText={setPassword}
             secureTextEntry
+            textContentType="password"
+            autoComplete="password"
+            returnKeyType="go"
+            onSubmitEditing={handleLogin}
           />
           {(authError || serverError) && (
             <Text style={styles.error}>
@@ -103,7 +111,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ navigation }) => {
               Don't have an account? <Text style={styles.linkBold}>Sign Up</Text>
             </Text>
           </TouchableOpacity>
-        </View>
+        </ScrollView>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );

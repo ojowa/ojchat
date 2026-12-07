@@ -349,7 +349,7 @@ const styles = StyleSheet.create({
   backButton: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: borderRadius.lg,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -373,14 +373,13 @@ const styles = StyleSheet.create({
   flameGradient: {
     width: 80,
     height: 80,
-    borderRadius: 40,
+    borderRadius: borderRadius.avatarLg,
     alignItems: 'center',
     justifyContent: 'center',
     ...shadows.lg,
   },
   streakCount: {
-    fontSize: 56,
-    fontWeight: '800',
+    ...typography.display,
     color: colors.orange,
   },
   streakLabel: {
@@ -431,7 +430,7 @@ const styles = StyleSheet.create({
   dayCircle: {
     width: 40,
     height: 40,
-    borderRadius: 20,
+    borderRadius: borderRadius.lg,
     backgroundColor: colors.gray100,
     alignItems: 'center',
     justifyContent: 'center',
@@ -529,12 +528,12 @@ const styles = StyleSheet.create({
   progressBar: {
     height: 8,
     backgroundColor: colors.gray200,
-    borderRadius: 4,
+    borderRadius: borderRadius.sm,
     marginBottom: spacing.xs,
   },
   progressFill: {
     height: 8,
-    borderRadius: 4,
+    borderRadius: borderRadius.sm,
   },
   progressCount: {
     ...typography.small,
@@ -568,7 +567,7 @@ const styles = StyleSheet.create({
   rewardIconContainer: {
     width: 40,
     height: 40,
-    borderRadius: 12,
+    borderRadius: borderRadius.button,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: spacing.md,
@@ -602,7 +601,7 @@ const styles = StyleSheet.create({
   lockedBadge: {
     width: 28,
     height: 28,
-    borderRadius: 14,
+    borderRadius: borderRadius.avatarSm,
     backgroundColor: colors.gray100,
     alignItems: 'center',
     justifyContent: 'center',
@@ -624,7 +623,7 @@ const styles = StyleSheet.create({
     ...shadows.card,
   },
   statNumber: {
-    fontSize: 28,
+    ...typography.h3,
     fontWeight: '700',
     color: colors.primary,
   },
@@ -643,14 +642,14 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    backgroundColor: 'rgba(0,0,0,0.5)',
+    backgroundColor: colors.overlay,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 100,
   },
   rewardModal: {
     backgroundColor: colors.white,
-    borderRadius: 24,
+    borderRadius: borderRadius.bottomSheet,
     padding: spacing.xl,
     alignItems: 'center',
     width: '80%',

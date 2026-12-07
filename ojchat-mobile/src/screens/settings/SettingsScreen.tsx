@@ -9,6 +9,8 @@ import {
   Alert,
   Linking,
   ActivityIndicator,
+  Modal,
+  TextInput,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -37,6 +39,8 @@ const SettingsRow: React.FC<RowProps> = ({ label, onPress, rightElement, destruc
     onPress={onPress}
     disabled={!onPress}
     activeOpacity={onPress ? 0.6 : 1}
+    accessibilityRole={onPress ? 'button' : undefined}
+    accessibilityLabel={label}
   >
     <Text style={[styles.rowLabel, destructive && styles.destructiveText]} numberOfLines={1}>
       {label}
@@ -54,6 +58,9 @@ const SettingsScreen: React.FC = () => {
   const queryClient = useQueryClient();
   const { logout: authLogout } = useAuth();
   const [exporting, setExporting] = useState(false);
+  const [deleteModalVisible, setDeleteModalVisible] = useState(false);
+  const [deletePassword, setDeletePassword] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   const { data: prefs } = useQuery({
     queryKey: ['notificationPrefs'],
@@ -85,27 +92,22 @@ const SettingsScreen: React.FC = () => {
   };
 
   const handleDeleteAccount = () => {
-    Alert.prompt(
-      'Delete Account',
-      'Enter your password to confirm deletion. This action cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async (password?: string) => {
-            if (!password) return;
-            try {
-              await apiClient.delete(ENDPOINTS.USERS.DELETE, { data: { password } });
-              authLogout();
-            } catch {
-              Alert.alert('Error', 'Failed to delete account. Check your password.');
-            }
-          },
-        },
-      ],
-      'secure-text',
-    );
+    setDeletePassword('');
+    setDeleteModalVisible(true);
+  };
+
+  const confirmDeleteAccount = async () => {
+    if (!deletePassword) return;
+    setDeleting(true);
+    try {
+      await apiClient.delete(ENDPOINTS.USERS.DELETE, { data: { password: deletePassword } });
+      setDeleteModalVisible(false);
+      authLogout();
+    } catch {
+      Alert.alert('Error', 'Failed to delete account. Check your password.');
+    } finally {
+      setDeleting(false);
+    }
   };
 
   const handleDownloadData = async () => {
@@ -132,9 +134,6 @@ const SettingsScreen: React.FC = () => {
   return (
     <SafeAreaView style={styles.safeArea}>
       <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>Settings</Text>
-        </View>
 
         <SectionHeader title="Account" />
         <View style={styles.section}>
@@ -165,6 +164,9 @@ const SettingsScreen: React.FC = () => {
             rightElement={
               <Switch
                 value={matchNotifications}
+                accessibilityLabel="Match notifications"
+                accessibilityRole="switch"
+                accessibilityState={{ checked: matchNotifications }}
                 onValueChange={(v) => {
                   setMatchNotifications(v);
                   updatePrefsMutation.mutate({ matchNotify: v });
@@ -179,6 +181,9 @@ const SettingsScreen: React.FC = () => {
             rightElement={
               <Switch
                 value={messageNotifications}
+                accessibilityLabel="Message notifications"
+                accessibilityRole="switch"
+                accessibilityState={{ checked: messageNotifications }}
                 onValueChange={(v) => {
                   setMessageNotifications(v);
                   updatePrefsMutation.mutate({ messageNotify: v });
@@ -193,6 +198,9 @@ const SettingsScreen: React.FC = () => {
             rightElement={
               <Switch
                 value={callNotifications}
+                accessibilityLabel="Call notifications"
+                accessibilityRole="switch"
+                accessibilityState={{ checked: callNotifications }}
                 onValueChange={(v) => {
                   setCallNotifications(v);
                   updatePrefsMutation.mutate({ callNotify: v });
@@ -268,6 +276,46 @@ const SettingsScreen: React.FC = () => {
 
         <View style={styles.bottomSpacer} />
       </ScrollView>
+      <Modal
+        visible={deleteModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setDeleteModalVisible(false)}
+      >
+        <View style={styles.deleteModalBackdrop}>
+          <View style={styles.deleteModalCard}>
+            <Text style={styles.deleteModalTitle}>Delete Account</Text>
+            <Text style={styles.deleteModalDescription}>
+              Enter your password to confirm deletion. This action cannot be undone.
+            </Text>
+            <TextInput
+              value={deletePassword}
+              onChangeText={setDeletePassword}
+              secureTextEntry
+              placeholder="Password"
+              placeholderTextColor={colors.gray400}
+              style={styles.deletePasswordInput}
+              autoCapitalize="none"
+            />
+            <View style={styles.deleteModalActions}>
+              <TouchableOpacity
+                style={styles.deleteCancelButton}
+                onPress={() => setDeleteModalVisible(false)}
+                disabled={deleting}
+              >
+                <Text style={styles.deleteCancelText}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.deleteConfirmButton, (!deletePassword || deleting) && styles.deleteConfirmDisabled]}
+                onPress={confirmDeleteAccount}
+                disabled={!deletePassword || deleting}
+              >
+                <Text style={styles.deleteConfirmText}>{deleting ? 'Deleting...' : 'Delete'}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 };
@@ -284,7 +332,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   header: {
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingTop: spacing.md,
     paddingBottom: spacing.sm,
     backgroundColor: colors.background,
@@ -297,7 +345,7 @@ const styles = StyleSheet.create({
     ...typography.caption,
     color: colors.textSecondary,
     fontWeight: '600',
-    paddingHorizontal: spacing.lg,
+    paddingHorizontal: spacing.md,
     paddingTop: spacing.xl,
     paddingBottom: spacing.sm,
     textTransform: 'uppercase',
@@ -313,7 +361,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    height: 52,
+    minHeight: 52,
     paddingHorizontal: spacing.md,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: colors.border,
@@ -327,7 +375,7 @@ const styles = StyleSheet.create({
     color: colors.error,
   },
   chevron: {
-    fontSize: 22,
+    ...typography.titleSmall,
     color: colors.gray400,
     marginLeft: spacing.sm,
   },
@@ -351,5 +399,64 @@ const styles = StyleSheet.create({
   },
   bottomSpacer: {
     height: spacing.xxl,
+  },
+  deleteModalBackdrop: {
+    flex: 1,
+    justifyContent: 'center',
+    backgroundColor: colors.overlay,
+    padding: spacing.lg,
+  },
+  deleteModalCard: {
+    backgroundColor: colors.background,
+    borderRadius: borderRadius.card,
+    padding: spacing.lg,
+  },
+  deleteModalTitle: {
+    ...typography.h3,
+    color: colors.textPrimary,
+  },
+  deleteModalDescription: {
+    ...typography.body,
+    color: colors.textSecondary,
+    marginTop: spacing.sm,
+  },
+  deletePasswordInput: {
+    height: 48,
+    marginTop: spacing.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: borderRadius.button,
+    paddingHorizontal: spacing.md,
+    color: colors.textPrimary,
+  },
+  deleteModalActions: {
+    flexDirection: 'row',
+    gap: spacing.sm,
+    marginTop: spacing.lg,
+  },
+  deleteCancelButton: {
+    flex: 1,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  deleteCancelText: {
+    ...typography.button,
+    color: colors.textPrimary,
+  },
+  deleteConfirmButton: {
+    flex: 1,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: borderRadius.button,
+    backgroundColor: colors.error,
+  },
+  deleteConfirmDisabled: {
+    opacity: 0.5,
+  },
+  deleteConfirmText: {
+    ...typography.button,
+    color: colors.white,
   },
 });

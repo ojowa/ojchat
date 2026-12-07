@@ -9,8 +9,8 @@ import {
   ScrollView,
   AppState,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { apiClient } from '../../services/api/apiClient';
 import { ENDPOINTS } from '../../constants/endpoints';
 import { usePlanInfo } from '../../hooks/useMatch';
@@ -111,7 +111,7 @@ export default function PassportScreen({ navigation }: any) {
           <View style={{ width: 24 }} />
         </View>
         <View style={styles.center}>
-          <Text style={{ fontSize: 56, marginBottom: spacing.md }}>🌍</Text>
+          <Ionicons name="earth" size={56} color={colors.primary} style={{ marginBottom: spacing.md }} />
           <Text style={typography.h2}>Premium Feature</Text>
           <Text
             style={[
@@ -158,7 +158,7 @@ export default function PassportScreen({ navigation }: any) {
           </View>
 
           <View style={styles.mapPlaceholder}>
-            <Text style={styles.mapIcon}>🌍</Text>
+            <Ionicons name="earth" size={48} color={colors.primary} />
             <Text style={styles.mapText}>{city || 'No destination set'}</Text>
           </View>
 
@@ -233,7 +233,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.gray200,
   },
-  mapIcon: { fontSize: 40, marginBottom: spacing.sm },
+  mapIcon: { ...typography.iconLarge, marginBottom: spacing.sm },
   mapText: { ...typography.body, color: colors.textSecondary },
   input: {
     borderWidth: 1,
@@ -254,7 +254,7 @@ const styles = StyleSheet.create({
   toggle: {
     width: 52,
     height: 30,
-    borderRadius: 15,
+    borderRadius: borderRadius.lg,
     backgroundColor: colors.gray300,
     justifyContent: 'center',
     paddingHorizontal: 3,
@@ -263,7 +263,7 @@ const styles = StyleSheet.create({
   toggleKnob: {
     width: 24,
     height: 24,
-    borderRadius: 12,
+    borderRadius: borderRadius.button,
     backgroundColor: colors.white,
   },
   toggleKnobActive: { alignSelf: 'flex-end' },

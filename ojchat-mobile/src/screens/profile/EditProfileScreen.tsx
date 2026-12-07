@@ -7,6 +7,8 @@ import {
   Alert,
   TouchableOpacity,
   Dimensions,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from 'react-native-vector-icons/Ionicons';
@@ -87,7 +89,15 @@ export const EditProfileScreen: React.FC = ({ navigation, route }: any) => {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['bottom']}>
-      <ScrollView style={styles.container} showsVerticalScrollIndicator={false}>
+      <KeyboardAvoidingView
+        style={styles.safeArea}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+      <ScrollView
+        style={styles.container}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+      >
         {/* Photo Strip */}
         <View style={styles.photoStripSection}>
           <Text style={styles.stripLabel}>Your Photos</Text>
@@ -188,6 +198,7 @@ export const EditProfileScreen: React.FC = ({ navigation, route }: any) => {
           </LinearGradient>
         </TouchableOpacity>
       </View>
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 };
@@ -230,7 +241,7 @@ const styles = StyleSheet.create({
     right: -4,
     width: 20,
     height: 20,
-    borderRadius: 10,
+    borderRadius: borderRadius.input,
     backgroundColor: colors.primary,
     alignItems: 'center',
     justifyContent: 'center',

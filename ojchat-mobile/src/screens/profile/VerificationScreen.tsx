@@ -413,7 +413,7 @@ const styles = StyleSheet.create({
     marginBottom: spacing.xl,
     marginTop: spacing.md,
   },
-  stepDot: { width: 12, height: 12, borderRadius: 6, backgroundColor: colors.gray200 },
+  stepDot: { width: 12, height: 12, borderRadius: borderRadius.full, backgroundColor: colors.gray200 },
   stepDotActive: { backgroundColor: colors.primary },
   stepLine: { width: 40, height: 2, backgroundColor: colors.gray200, marginHorizontal: spacing.xs },
   stepLabels: {
@@ -444,7 +444,7 @@ const styles = StyleSheet.create({
   selfieButton: {
     width: 220,
     height: 220,
-    borderRadius: 110,
+    borderRadius: borderRadius.full,
     overflow: 'hidden',
     borderWidth: 4,
     borderColor: colors.primary,
@@ -459,7 +459,7 @@ const styles = StyleSheet.create({
   cameraIconContainer: {
     width: 64,
     height: 64,
-    borderRadius: 32,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.white,
     alignItems: 'center',
     justifyContent: 'center',
@@ -535,7 +535,7 @@ const styles = StyleSheet.create({
   successIconGradient: {
     width: 96,
     height: 96,
-    borderRadius: 48,
+    borderRadius: borderRadius.full,
     alignItems: 'center',
     justifyContent: 'center',
     ...shadows.lg,
@@ -543,7 +543,7 @@ const styles = StyleSheet.create({
   pendingIconContainer: {
     width: 96,
     height: 96,
-    borderRadius: 48,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.primaryOverlay,
     alignItems: 'center',
     justifyContent: 'center',
@@ -552,7 +552,7 @@ const styles = StyleSheet.create({
   rejectedIconContainer: {
     width: 96,
     height: 96,
-    borderRadius: 48,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.redSoft,
     alignItems: 'center',
     justifyContent: 'center',

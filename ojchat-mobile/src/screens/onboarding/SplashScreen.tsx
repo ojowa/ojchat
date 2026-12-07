@@ -7,6 +7,8 @@ import { Text } from '../../components/common';
 import { LoadingSpinner } from '../../components/common/LoadingSpinner';
 import { colors } from '../../theme/colors';
 import { spacing } from '../../theme/spacing';
+import { typography } from '../../theme/typography';
+import { borderRadius } from '../../theme/borderRadius';
 
 const SplashScreen: React.FC = () => {
   const insets = useSafeAreaInsets();
@@ -28,7 +30,7 @@ const SplashScreen: React.FC = () => {
               <View style={[styles.heartHalf, styles.heartRight]} />
             </View>
           </View>
-          <Text variant="h1" style={styles.logoText}>
+          <Text variant="h1" style={styles.logoText} maxFontSizeMultiplier={1.5}>
             OJChat
           </Text>
         </View>
@@ -61,7 +63,7 @@ const styles = StyleSheet.create({
   logoCircle: {
     width: 100,
     height: 100,
-    borderRadius: 50,
+    borderRadius: borderRadius.full,
     backgroundColor: colors.white,
     justifyContent: 'center',
     alignItems: 'center',
@@ -74,7 +76,7 @@ const styles = StyleSheet.create({
   heartHalf: {
     width: 20,
     height: 20,
-    borderRadius: 10,
+    borderRadius: borderRadius.input,
     backgroundColor: colors.primary,
   },
   heartLeft: {
@@ -85,7 +87,7 @@ const styles = StyleSheet.create({
   },
   logoText: {
     color: colors.white,
-    fontSize: 36,
+    ...typography.displaySmall,
     fontWeight: '700',
   },
   tagline: {
@@ -95,7 +97,6 @@ const styles = StyleSheet.create({
   },
   bottom: {
     position: 'absolute',
-    bottom: spacing.xxl,
   },
 });
 

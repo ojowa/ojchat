@@ -1,5 +1,5 @@
 import React, { useState, useCallback } from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, RefreshControl } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useConversations } from '../../hooks/useChat';
 import { ChatList } from '../../components/chat/ChatList';
@@ -10,6 +10,8 @@ import type { MainTabScreenProps } from '../../navigation/types';
 import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 import { spacing } from '../../theme/spacing';
+import Ionicons from 'react-native-vector-icons/Ionicons';
+import { EmptyState } from '../../components/common/EmptyState';
 
 export const ChatsScreen: React.FC<MainTabScreenProps<'Chats'>> = ({ navigation }) => {
   const { data, isLoading, isError, refetch } = useConversations();
@@ -31,11 +33,22 @@ export const ChatsScreen: React.FC<MainTabScreenProps<'Chats'>> = ({ navigation 
         {isError ? (
           <ErrorState message="Couldn't load your conversations." onRetry={onRefresh} />
         ) : conversations.length === 0 ? (
-          <View style={styles.emptyContent}>
-            <Text style={styles.emptyIcon}>💬</Text>
-            <Text style={styles.emptyText}>No conversations yet</Text>
-            <Text style={styles.emptySubtext}>Match with someone to start chatting</Text>
-          </View>
+          <ScrollView
+            contentContainerStyle={styles.emptyContent}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={colors.primary}
+              />
+            }
+          >
+            <EmptyState
+              icon="chatbubbles-outline"
+              title="No conversations yet"
+              message="Match with someone to start chatting"
+            />
+          </ScrollView>
         ) : (
           <ChatList
             conversations={conversations}
@@ -69,7 +82,7 @@ const styles = StyleSheet.create({
   title: { ...typography.h2, padding: spacing.md },
   empty: { flex: 1 },
   emptyContent: { flex: 1, justifyContent: 'center', alignItems: 'center' },
-  emptyIcon: { fontSize: 48, marginBottom: spacing.md },
+  emptyIcon: { ...typography.iconLarge, marginBottom: spacing.md },
   emptyText: { ...typography.h3, marginBottom: spacing.xs },
   emptySubtext: { ...typography.body, color: colors.textSecondary },
 });

@@ -4,7 +4,7 @@ import { colors } from '../../theme/colors';
 import { typography } from '../../theme/typography';
 
 interface CustomTextProps extends TextProps {
-  variant?: 'h1' | 'h2' | 'h3' | 'body' | 'caption' | 'small';
+  variant?: 'h1' | 'h2' | 'h3' | 'h4' | 'body' | 'caption' | 'small' | 'button';
   color?: string;
 }
 

@@ -46,6 +46,8 @@ import { WhoViewedScreen } from '../screens/matches/WhoViewedScreen';
 import { MyLikesScreen } from '../screens/matches/MyLikesScreen';
 import { UserProfileScreen } from '../screens/profile/UserProfileScreen';
 import { DailyStreakScreen } from '../screens/gamification/DailyStreakScreen';
+import { colors } from '../theme/colors';
+import { typography } from '../theme/typography';
 
 import { useIncomingCalls } from '../hooks/useIncomingCalls';
 
@@ -203,7 +205,12 @@ export const RootNavigator: React.FC = () => {
     <NavigationContainer ref={navigationRef} linking={linking} onReady={() => reconcile(true)}>
       {isAuthenticated && <IncomingCallsListener />}
       <Stack.Navigator
-        screenOptions={{ headerShown: false }}
+        screenOptions={{
+          headerShown: false,
+          headerTintColor: colors.primary,
+          headerStyle: { backgroundColor: colors.background },
+          headerTitleStyle: { ...typography.h3, color: colors.textPrimary },
+        }}
         initialRouteName={isAuthenticated ? 'Main' : 'Auth'}
       >
         <Stack.Screen name="Auth" component={AuthNavigator} />
@@ -212,7 +219,10 @@ export const RootNavigator: React.FC = () => {
         <Stack.Screen
           name="Conversation"
           component={ConversationScreen}
-          options={{ headerShown: true, title: 'Chat' }}
+          options={({ route }) => ({
+            headerShown: true,
+            title: (route.params as any)?.otherName || 'Chat',
+          })}
         />
         {/* Profile */}
         <Stack.Screen
@@ -333,17 +343,17 @@ export const RootNavigator: React.FC = () => {
           options={{ headerShown: true, title: 'Boost' }}
         />
         {/* Matches & Social */}
-        <Stack.Screen name="LikesYou" component={LikesYouScreen} options={{ headerShown: false }} />
-        <Stack.Screen name="MyLikes" component={MyLikesScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="LikesYou" component={LikesYouScreen} options={{ headerShown: true, title: 'Likes You' }} />
+        <Stack.Screen name="MyLikes" component={MyLikesScreen} options={{ headerShown: true, title: 'Your Likes' }} />
         <Stack.Screen
           name="WhoViewed"
           component={WhoViewedScreen}
-          options={{ headerShown: false }}
+          options={{ headerShown: true, title: 'Who Viewed You' }}
         />
         <Stack.Screen
           name="Moments"
           component={MomentsScreen}
-          options={{ headerShown: true, title: 'Moments' }}
+          options={{ headerShown: false }}
         />
         <Stack.Screen
           name="DailyStreak"
