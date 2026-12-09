@@ -8,12 +8,11 @@ import notifee, {
   AndroidImportance,
   AndroidVisibility,
 } from '@notifee/react-native';
-
+import { getFirebaseMessaging } from './src/notifications/firebaseMessaging';
 import App from './src/app/App';
 
 try {
-  // eslint-disable-next-line @typescript-eslint/no-var-requires
-  const messaging = require('@react-native-firebase/messaging');
+  const messaging = getFirebaseMessaging();
   messaging().setBackgroundMessageHandler(async (remoteMessage: any) => {
     const data = remoteMessage?.data;
     if (String(data?.type ?? '') !== 'incoming_call') return;

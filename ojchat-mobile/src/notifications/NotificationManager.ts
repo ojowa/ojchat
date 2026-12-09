@@ -13,6 +13,7 @@ import { useAppStore } from '../store';
 import { secureStorage } from '../services/storage/secureStorage';
 import { randomUUID } from '../services/crypto/aesCrypto';
 import { getPushToken, getInitialPushMessage } from './pushTokenProvider';
+import { getFirebaseMessaging } from './firebaseMessaging';
 import SocketManager from '../socket/SocketManager';
 import { logger } from '../utils/logger';
 
@@ -183,8 +184,7 @@ export class NotificationManager {
   private registerPushTokenListener(): void {
     if (this.unsubscribeTokenRefresh || this.unsubscribeMessage) return;
     try {
-      // eslint-disable-next-line @typescript-eslint/no-var-requires
-      const messaging = require('@react-native-firebase/messaging');
+      const messaging = getFirebaseMessaging();
       this.unsubscribeTokenRefresh = messaging().onTokenRefresh(async (token: string) => {
         this.pushToken = token;
         await this.registerTokenWithBackend(token);

@@ -25,18 +25,11 @@
  * registration with the backend, tap routing — is already wired and works
  * the moment this function returns a token.
  */
+import { getFirebaseMessaging } from './firebaseMessaging';
+
 export async function getPushToken(): Promise<string | null> {
-  // Lazy import so the app starts even when @react-native-firebase/messaging
-  // is not yet installed / linked (credentials pending).
-  let messaging: any;
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    messaging = require('@react-native-firebase/messaging');
-  } catch {
-    return null;
-  }
-  try {
-    return await messaging().getToken();
+    return await getFirebaseMessaging()().getToken();
   } catch {
     return null;
   }
@@ -44,9 +37,7 @@ export async function getPushToken(): Promise<string | null> {
 
 export async function getInitialPushMessage(): Promise<Record<string, any> | null> {
   try {
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const messaging = require('@react-native-firebase/messaging');
-    const message = await messaging().getInitialNotification();
+    const message = await getFirebaseMessaging()().getInitialNotification();
     return message?.data ? message.data : null;
   } catch {
     return null;
