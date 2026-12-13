@@ -110,6 +110,12 @@ export const MediaImage: React.FC<MediaImageProps> = ({
   const handleError = (_e: any) => {
     setError(true);
     onError?.();
+    // Log the actual resolved URL and error for diagnosis
+    // eslint-disable-next-line no-console
+    console.debug('[MediaImage] load failed', {
+      uri: mediaSource.uri,
+      error: _e?.nativeEvent?.error ?? _e?.message ?? String(_e),
+    });
   };
 
   const handleLoadStart = () => {

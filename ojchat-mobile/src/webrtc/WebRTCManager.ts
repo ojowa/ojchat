@@ -2,6 +2,7 @@ import { RTCPeerConnection, mediaDevices, MediaStream } from './bindings';
 import * as Crypto from '../services/crypto/aesCrypto';
 import { SOCKET_EVENTS } from '../constants/socketEvents';
 import SocketManager from '../socket/SocketManager';
+import { requestCameraPermission, requestMicrophonePermission } from '../utils/permissions';
 import {
   WEBRTC_CONFIG,
   CALL_QUALITY,
@@ -25,30 +26,38 @@ class WebRTCManager {
     return WebRTCManager.instance;
   }
 
+  /**
+   * Wait for the calls signaling socket to be connected before starting a call.
+   * socket.io-client can report `connected: true` briefly during handshake, so
+   * we wait for the actual `connect` event to avoid racing a connection whose
+   * ack the server would never see.
+   */
+  private async waitForCallsConnected(timeoutMs = 5000): Promise<void> {
+    await SocketManager.getInstance().waitForCallsConnected(timeoutMs);
+  }
+
   async startCall(
     peerId: string,
     type: 'audio' | 'video',
     conversationId?: string,
   ): Promise<void> {
     try {
-      if (!SocketManager.getInstance().isCallsConnected) {
-        throw new Error('Call signaling is disconnected. Check your connection and try again.');
-      }
+      await this.waitForCallsConnected();
+
+      const socketManager = SocketManager.getInstance();
+      console.debug('[WebRTCManager] startCall', { peerId, type, conversationId, isCallsConnected: socketManager.isCallsConnected });
 
       const callId = await this.generateCallId();
-      await this.initiateCall(callId, peerId, type, conversationId);
 
+      // Open the camera/microphone FIRST so the user sees their own video
+      // immediately while the call invitation is being sent.
       const localStream = await this.fetchLocalStream(type);
       const peerConnection = this.createPeerConnection();
 
       localStream.getTracks().forEach((track) => peerConnection.addTrack(track, localStream));
 
-      const offer = await peerConnection.createOffer({
-        offerToReceiveAudio: true,
-        offerToReceiveVideo: type === 'video',
-      });
-      await peerConnection.setLocalDescription(offer);
-
+      // Publish the local stream to the UI before the server ack so the
+      // camera preview appears right away (not after a 30 s timeout).
       this.state = {
         callId,
         peerId,
@@ -63,17 +72,25 @@ class WebRTCManager {
         isVideoEnabled: type === 'video',
         isSpeakerEnabled: true,
       };
-
       this.notifyStateChange();
 
-      SocketManager.getInstance().emit(SOCKET_EVENTS.CALL_INITIATED, {
+      // Now wait for the server to acknowledge the invitation.
+      await this.initiateCall(callId, peerId, type, conversationId);
+
+      const offer = await peerConnection.createOffer({
+        offerToReceiveAudio: true,
+        offerToReceiveVideo: type === 'video',
+      });
+      await peerConnection.setLocalDescription(offer);
+
+      socketManager.emit(SOCKET_EVENTS.CALL_INITIATED, {
         callId,
         calleeId: peerId,
         callType: type,
         conversationId,
       });
 
-      SocketManager.getInstance().emit(SOCKET_EVENTS.SDP_OFFER, {
+      socketManager.emit(SOCKET_EVENTS.SDP_OFFER, {
         callId,
         sdp: offer,
         targetUserId: peerId,
@@ -226,41 +243,69 @@ class WebRTCManager {
     type: 'audio' | 'video',
     conversationId?: string,
   ): Promise<void> {
-    return new Promise((resolve, reject) => {
-      let settled = false;
-      const timeout = setTimeout(() => {
-        if (settled) return;
-        settled = true;
-        reject(new Error('The call server did not acknowledge the invitation.'));
-      }, CALL_TIMEOUT_MS);
+    const MAX_RETRIES = 2;
+    const RETRY_DELAY_MS = 1000;
 
-      const sent = SocketManager.getInstance().emit(
-        SOCKET_EVENTS.CALL_INITIATED,
-        {
-          callId,
-          calleeId: peerId,
-          callType: type,
-          conversationId,
-        },
-        (response) => {
+    const attempt = (retryCount: number): Promise<void> =>
+      new Promise((resolve, reject) => {
+        let settled = false;
+        const timeout = setTimeout(() => {
           if (settled) return;
           settled = true;
-          clearTimeout(timeout);
-          const acknowledgement = response as { ok?: boolean; callId?: string } | undefined;
-          if (!acknowledgement?.ok || acknowledgement.callId !== callId) {
-            reject(new Error('The call server rejected the invitation.'));
+          console.debug('[WebRTCManager] initiateCall timeout', { callId, retryCount });
+          if (retryCount < MAX_RETRIES) {
+            // Retry: the server may have missed the first attempt.
+            setTimeout(() => {
+              attempt(retryCount + 1).then(resolve).catch(reject);
+            }, RETRY_DELAY_MS);
             return;
           }
-          resolve();
-        },
-      );
+          reject(new Error('The call server did not acknowledge the invitation.'));
+        }, CALL_TIMEOUT_MS);
 
-      if (!sent) {
-        settled = true;
-        clearTimeout(timeout);
-        reject(new Error('Call signaling is disconnected. Check your connection and try again.'));
-      }
-    });
+        const socketManager = SocketManager.getInstance();
+        console.debug('[WebRTCManager] initiateCall emit', {
+          callId,
+          retryCount,
+          isCallsConnected: socketManager.isCallsConnected,
+        });
+
+        const sent = socketManager.emit(
+          SOCKET_EVENTS.CALL_INITIATED,
+          {
+            callId,
+            calleeId: peerId,
+            callType: type,
+            conversationId,
+          },
+          (response) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            const acknowledgement = response as { ok?: boolean; callId?: string } | undefined;
+            if (!acknowledgement?.ok || acknowledgement.callId !== callId) {
+              reject(new Error('The call server rejected the invitation.'));
+              return;
+            }
+            console.debug('[WebRTCManager] initiateCall ack received', { callId });
+            resolve();
+          },
+        );
+
+        if (!sent) {
+          settled = true;
+          clearTimeout(timeout);
+          if (retryCount < MAX_RETRIES) {
+            setTimeout(() => {
+              attempt(retryCount + 1).then(resolve).catch(reject);
+            }, RETRY_DELAY_MS);
+            return;
+          }
+          reject(new Error('Call signaling is disconnected. Check your connection and try again.'));
+        }
+      });
+
+    return attempt(0);
   }
 
   private startCallTimeout(callId: string): void {
@@ -280,6 +325,19 @@ class WebRTCManager {
   }
 
   private async fetchLocalStream(type: 'audio' | 'video'): Promise<MediaStream> {
+    // Request runtime permissions before opening the camera/microphone.
+    // On Android 6+ getUserMedia fails silently without these.
+    const micGranted = await requestMicrophonePermission();
+    if (!micGranted) {
+      throw new Error('Microphone permission is required for calls.');
+    }
+    if (type === 'video') {
+      const camGranted = await requestCameraPermission();
+      if (!camGranted) {
+        throw new Error('Camera permission is required for video calls.');
+      }
+    }
+
     const constraints: any = {
       audio: CALL_QUALITY.AUDIO,
       video: type === 'video' ? { facingMode: 'user', ...CALL_QUALITY.VIDEO } : false,

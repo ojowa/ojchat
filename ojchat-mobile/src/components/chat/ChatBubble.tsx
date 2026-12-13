@@ -76,7 +76,12 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
           style={styles.image}
           resizeMode="cover"
           placeholder={mediaFallback}
-          onError={() => logger.debug('Image failed to load', { messageId: message.id })}
+          onError={() =>
+            logger.debug('Image failed to load', {
+              messageId: message.id,
+              mediaUrl,
+            })
+          }
         />
       );
     }
@@ -87,7 +92,12 @@ const ChatBubbleComponent: React.FC<ChatBubbleProps> = ({
           style={styles.image}
           resizeMode="cover"
           placeholder={mediaFallback}
-          onError={() => logger.debug('GIF failed to load', { messageId: message.id })}
+          onError={() =>
+            logger.debug('GIF failed to load', {
+              messageId: message.id,
+              mediaUrl,
+            })
+          }
         />
       );
     }

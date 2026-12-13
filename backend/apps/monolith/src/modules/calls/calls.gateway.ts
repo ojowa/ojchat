@@ -244,7 +244,12 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     acknowledge?: (response: { ok: boolean; callId: string }) => void,
   ) {
     const callerId = client.data.userId as string | undefined;
+    this.logger.debug(
+      `call.initiated received: callId=${data.callId} callerId=${callerId} calleeId=${data.calleeId} callType=${data.callType}`,
+    );
+
     if (!callerId) {
+      this.logger.warn(`call.initiated rejected: no callerId for socket ${client.id}`);
       acknowledge?.({ ok: false, callId: data.callId });
       return;
     }
@@ -257,6 +262,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       data.calleeId === callerId ||
       !['audio', 'video'].includes(data.callType)
     ) {
+      this.logger.warn(`call.initiated rejected: invalid data for callId=${data.callId}`);
       acknowledge?.({ ok: false, callId: data.callId });
       return;
     }
@@ -281,6 +287,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
         existing.status === 'ringing';
       const startedAt = new Date(existing.startedAt).getTime();
       if (!sameCall) {
+        this.logger.warn(`call.initiated rejected: call ${data.callId} exists but doesn't match`);
         acknowledge?.({ ok: false, callId: data.callId });
         return;
       }
@@ -313,6 +320,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
       room.callerSocketId = client.id;
       client.join(data.callId);
       acknowledge?.({ ok: true, callId: data.callId });
+      this.logger.debug(`call.initiated ack (existing): callId=${data.callId} ok=true`);
       if (!alreadyKnown) {
         this.sendToUser(room.calleeId, 'call.ringing', {
           callId: room.callId,
@@ -349,6 +357,7 @@ export class CallsGateway implements OnGatewayConnection, OnGatewayDisconnect {
     room.callerSocketId = client.id;
     client.join(data.callId);
     acknowledge?.({ ok: true, callId: data.callId });
+    this.logger.debug(`call.initiated ack (new): callId=${data.callId} ok=true`);
     this.sendToUser(data.calleeId, 'call.ringing', {
       callId: data.callId,
       callerId,

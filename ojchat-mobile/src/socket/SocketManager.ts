@@ -24,6 +24,8 @@ class SocketManager {
   private matchHandler: MatchHandler;
   private momentHandler: MomentHandler;
   private callHandler: CallHandler;
+  private callsConnectPromise: Promise<void> | null = null;
+  private callsConnectResolve: (() => void) | null = null;
 
   static getInstance(): SocketManager {
     if (!SocketManager.instance) SocketManager.instance = new SocketManager();
@@ -37,6 +39,41 @@ class SocketManager {
     this.matchHandler = new MatchHandler();
     this.momentHandler = new MomentHandler();
     this.callHandler = new CallHandler((callId, reason) => this.rejectCall(callId, reason));
+  }
+
+  /**
+   * Returns a promise that resolves when the calls socket is connected, or
+   * rejects after the given timeout. Used by WebRTCManager before starting a
+   * call so we don't race a connection that hasn't finished the handshake.
+   */
+  async waitForCallsConnected(timeoutMs = 5000): Promise<void> {
+    if (this.callsSocket?.connected) return;
+    if (this.callsConnectPromise) return this.callsConnectPromise;
+
+    this.callsConnectPromise = new Promise((resolve, reject) => {
+      this.callsConnectResolve = resolve;
+      const timer = setTimeout(() => {
+        this.callsConnectResolve = null;
+        this.callsConnectPromise = null;
+        reject(new Error('Call signaling is disconnected. Check your connection and try again.'));
+      }, timeoutMs);
+      // If already connected by the time the promise is set up, resolve now.
+      if (this.callsSocket?.connected) {
+        clearTimeout(timer);
+        this.callsConnectResolve = null;
+        this.callsConnectPromise = null;
+        resolve();
+      }
+    });
+    return this.callsConnectPromise;
+  }
+
+  private completeCallsConnect(): void {
+    if (this.callsConnectResolve) {
+      this.callsConnectResolve();
+      this.callsConnectResolve = null;
+      this.callsConnectPromise = null;
+    }
   }
 
   /**
@@ -83,6 +120,14 @@ class SocketManager {
         timeout: 10000,
       });
       this.registerCallHandlers();
+
+      this.callsSocket.on('connect', () => {
+        this.completeCallsConnect();
+      });
+      this.callsSocket.on('disconnect', () => {
+        this.callsConnectResolve = null;
+        this.callsConnectPromise = null;
+      });
     }
 
     this.startAppStateListener();
@@ -246,6 +291,10 @@ class SocketManager {
     this.chatSocket = null;
     this.callsSocket?.disconnect();
     this.callsSocket = null;
+    // Clear any pending call-connection waiter so it doesn't resolve against
+    // a socket that no longer exists.
+    this.callsConnectResolve = null;
+    this.callsConnectPromise = null;
   }
 
   get isConnected(): boolean {

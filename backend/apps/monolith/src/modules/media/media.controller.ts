@@ -59,7 +59,12 @@ export class MediaController {
   @ApiOperation({ summary: 'Serve local file' })
   serveFile(@Param('key') key: string, @Res() res: Response) {
     const uploadDir = path.join(process.cwd(), 'uploads');
-    const filePath = path.join(uploadDir, key);
+    // Resolve and validate the path stays inside the upload directory to
+    // prevent path traversal (e.g. /v1/media/files/../../etc/passwd).
+    const filePath = path.resolve(uploadDir, key);
+    if (!filePath.startsWith(uploadDir + path.sep) && filePath !== uploadDir) {
+      throw new NotFoundException('File not found');
+    }
     if (!fs.existsSync(filePath)) {
       throw new NotFoundException('File not found');
     }

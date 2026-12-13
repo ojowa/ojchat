@@ -23,6 +23,12 @@ export async function requestCameraPermission(): Promise<boolean> {
   return result === PermissionsAndroid.RESULTS.GRANTED;
 }
 
+export async function requestMicrophonePermission(): Promise<boolean> {
+  if (Platform.OS !== 'android') return true;
+  const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+  return result === PermissionsAndroid.RESULTS.GRANTED;
+}
+
 export async function requestMediaLibraryPermission(): Promise<boolean> {
   if (Platform.OS !== 'android') return true; // iOS prompts on first picker access
   // Android 13+ (API 33) uses the system photo picker and needs no permission.

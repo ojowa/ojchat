@@ -28,6 +28,7 @@ export const PUBLIC_PATHS: string[] = [
   '/v1/payments/webhook/paystack',
   '/v1/content',
   '/v1/support',
+  '/v1/media/files', // static media files (profile photos, chat images) — public by design
   '/docs', // Swagger UI + spec (served outside the /v1 prefix)
 ];
 
