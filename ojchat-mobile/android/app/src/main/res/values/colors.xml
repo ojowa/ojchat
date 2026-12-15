@@ -1,0 +1,5 @@
+<resources>
+    <!-- Accent color for push notification icons (FCM default_notification_color
+         and notifee). Matches the lightColor used on the notifee channels. -->
+    <color name="notification_color">#FF6B6B</color>
+</resources>

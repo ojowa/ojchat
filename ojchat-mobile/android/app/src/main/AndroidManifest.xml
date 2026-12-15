@@ -17,6 +17,19 @@
       android:roundIcon="@mipmap/ic_launcher_round"
       android:allowBackup="false"
       android:theme="@style/AppTheme">
+      <!-- FCM defaults for system-rendered push notifications. The channel
+           id must match a channel NotificationManager creates on app start
+           (messages/calls/matches) — an unknown channel silently drops the
+           notification on Android 8+. -->
+      <meta-data
+        android:name="com.google.firebase.messaging.default_notification_channel_id"
+        android:value="messages" />
+      <meta-data
+        android:name="com.google.firebase.messaging.default_notification_icon"
+        android:resource="@drawable/ic_notification" />
+      <meta-data
+        android:name="com.google.firebase.messaging.default_notification_color"
+        android:resource="@color/notification_color" />
       <activity
         android:name=".MainActivity"
         android:label="@string/app_name"

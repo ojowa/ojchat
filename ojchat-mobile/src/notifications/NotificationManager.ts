@@ -41,6 +41,7 @@ export class NotificationManager {
   private unsubscribeForeground: (() => void) | null = null;
   private unsubscribeTokenRefresh: (() => void) | null = null;
   private unsubscribeMessage: (() => void) | null = null;
+  private unsubscribeOpenedApp: (() => void) | null = null;
   private navigationCallback: NotificationNavigationCallback | null = null;
   private pendingNavigationData: NotificationData | null = null;
   private deviceId: string | null = null;
@@ -182,7 +183,12 @@ export class NotificationManager {
   }
 
   private registerPushTokenListener(): void {
-    if (this.unsubscribeTokenRefresh || this.unsubscribeMessage) return;
+    if (
+      this.unsubscribeTokenRefresh ||
+      this.unsubscribeMessage ||
+      this.unsubscribeOpenedApp
+    )
+      return;
     try {
       const messaging = getFirebaseMessaging();
       this.unsubscribeTokenRefresh = messaging().onTokenRefresh(async (token: string) => {
@@ -191,13 +197,94 @@ export class NotificationManager {
       });
       this.unsubscribeMessage = messaging().onMessage(async (remoteMessage: any) => {
         const data = remoteMessage?.data;
-        if (String(data?.type ?? '') !== 'incoming_call') return;
-        await this.displayIncomingCallNotification(data);
+        const type = String(data?.type ?? '');
+        if (type === 'incoming_call' || type === 'call') {
+          await this.displayIncomingCallNotification(data);
+          return;
+        }
+        await this.displayForegroundNotification(remoteMessage);
       });
+      // Taps on notifications the *system* rendered while the app was in
+      // the background never reach notifee — route them here instead.
+      this.unsubscribeOpenedApp = messaging().onNotificationOpenedApp(
+        (remoteMessage: any) => {
+          const data = remoteMessage?.data;
+          if (!data) return;
+          this.handleNotificationResponse(data);
+        },
+      );
     } catch (error) {
       logger.warn('Push message listeners could not be registered', {
         message: error instanceof Error ? error.message : String(error),
       });
+    }
+  }
+
+  /**
+   * FCM does not surface the notification payload while the app is in the
+   * foreground (only the data payload arrives), so messages/matches/likes
+   * would be dropped — render them client-side through notifee instead.
+   * The incoming-call path is handled separately above.
+   */
+  private async displayForegroundNotification(remoteMessage: any): Promise<void> {
+    const data: NotificationData = remoteMessage?.data ?? {};
+    const type = String(data.type ?? '');
+    const config = this.getForegroundDisplayConfig(type, data);
+    // Unknown/missing types are ignored silently.
+    if (!config) return;
+
+    // Collapse repeated pushes per conversation so a burst of messages in
+    // the same thread updates one notification instead of stacking.
+    const conversationId = data.conversationId ? String(data.conversationId) : '';
+    const stableId = String(remoteMessage?.messageId ?? data.notificationId ?? '');
+    const id = conversationId ? `${type}:${conversationId}` : stableId || randomUUID();
+
+    await notifee.displayNotification({
+      id,
+      title: String(remoteMessage?.notification?.title ?? '') || config.title,
+      body: String(remoteMessage?.notification?.body ?? '') || config.body,
+      data,
+      android: {
+        channelId: config.channelId,
+        smallIcon: 'ic_notification',
+        sound: 'default',
+        // No `visibility: 'public'` — keep content private on the lock screen.
+        pressAction: { id: 'default' },
+      },
+    });
+  }
+
+  /**
+   * Maps a push `type` to its Android channel (created in
+   * setupAndroidChannels()) plus a fallback title/body for when the FCM
+   * notification payload is missing. Returns null for unknown types.
+   */
+  private getForegroundDisplayConfig(
+    type: string,
+    data: NotificationData,
+  ): { channelId: string; title: string; body: string } | null {
+    switch (type) {
+      case 'message':
+      case 'new_message':
+        return {
+          channelId: 'messages',
+          title: String(data.senderName ?? '') || 'New message',
+          body: String(data.body ?? data.preview ?? '') || 'You have a new message',
+        };
+      case 'match':
+      case 'new_match':
+        return { channelId: 'matches', title: 'New match', body: 'You have a new match' };
+      case 'like':
+      case 'new_like':
+        return { channelId: 'matches', title: 'New like', body: 'Someone liked you' };
+      case 'super_like':
+        return {
+          channelId: 'matches',
+          title: 'Super like',
+          body: 'Someone super liked you',
+        };
+      default:
+        return null;
     }
   }
 
@@ -209,6 +296,7 @@ export class NotificationManager {
       data,
       android: {
         channelId: 'calls',
+        smallIcon: 'ic_notification',
         importance: AndroidImportance.HIGH,
         category: AndroidCategory.CALL,
         visibility: AndroidVisibility.PUBLIC,
@@ -382,6 +470,8 @@ export class NotificationManager {
     this.unsubscribeTokenRefresh = null;
     this.unsubscribeMessage?.();
     this.unsubscribeMessage = null;
+    this.unsubscribeOpenedApp?.();
+    this.unsubscribeOpenedApp = null;
     this.pendingNavigationData = null;
     await Promise.all([
       this.unregisterPushToken(accessToken),
@@ -396,5 +486,7 @@ export class NotificationManager {
     this.unsubscribeTokenRefresh = null;
     this.unsubscribeMessage?.();
     this.unsubscribeMessage = null;
+    this.unsubscribeOpenedApp?.();
+    this.unsubscribeOpenedApp = null;
   }
 }

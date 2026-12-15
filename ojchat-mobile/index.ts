@@ -23,6 +23,7 @@ try {
       body: data.callType === 'video' ? 'Incoming video call' : 'Incoming voice call',
       data,
       android: {
+        smallIcon: 'ic_notification',
         channelId: 'calls',
         importance: AndroidImportance.HIGH,
         category: AndroidCategory.CALL,

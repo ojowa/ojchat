@@ -25,13 +25,20 @@ export interface Notification {
   createdAt: string;
 }
 
+/**
+ * Wire shape of GET/PUT /notifications/preferences — must match the backend
+ * NotificationPreference entity columns (the backend rejects unknown keys).
+ * Quiet hours are enabled implicitly when both times are set (null clears).
+ */
 export interface NotificationPreferences {
   userId: string;
-  messageNotifications: boolean;
-  matchNotifications: boolean;
-  callNotifications: boolean;
-  likeNotifications: boolean;
-  quietHoursEnabled: boolean;
-  quietHoursStart?: string;
-  quietHoursEnd?: string;
+  matchNotify: boolean;
+  messageNotify: boolean;
+  likeNotify: boolean;
+  superLikeNotify: boolean;
+  callNotify: boolean;
+  subscriptionNotify: boolean;
+  marketingNotify: boolean;
+  quietHoursStart: string | null;
+  quietHoursEnd: string | null;
 }
