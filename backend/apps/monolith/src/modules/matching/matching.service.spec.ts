@@ -134,7 +134,7 @@ const qbMock = (entities: any[] = []) => {
 describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4)', () => {
   let service: MatchingService;
   let repos: Record<string, any>;
-  let eventEmitter: { emit: jest.Mock };
+  let eventEmitter: { emit: jest.Mock; emitAsync: jest.Mock };
   let enhancementService: {
     trackBehavior: jest.Mock;
     updateEloOnMatch: jest.Mock;
@@ -201,7 +201,7 @@ describe('MatchingService swipe target validation (audit C5) + atomic swipes (C4
       Notification: repoMock(),
     };
 
-    eventEmitter = { emit: jest.fn() };
+    eventEmitter = { emit: jest.fn(), emitAsync: jest.fn().mockResolvedValue([]) };
     enhancementService = {
       trackBehavior: jest.fn().mockResolvedValue(undefined),
       updateEloOnMatch: jest.fn().mockResolvedValue(undefined),

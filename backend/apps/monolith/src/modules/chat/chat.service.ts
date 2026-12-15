@@ -12,6 +12,7 @@ import {
   Match,
   Subscription,
   Plan,
+  Block,
 } from '@app/common/entities';
 import { CHAT_MESSAGE_SENT_EVENT, ChatMessageSentEvent } from './chat.events';
 
@@ -35,6 +36,7 @@ export class ChatService {
     @InjectRepository(Match) private matchRepo: Repository<Match>,
     @InjectRepository(Subscription) private subRepo: Repository<Subscription>,
     @InjectRepository(Plan) private planRepo: Repository<Plan>,
+    @InjectRepository(Block) private blockRepo: Repository<Block>,
     private readonly eventEmitter: EventEmitter2,
   ) {}
 
@@ -239,21 +241,39 @@ export class ChatService {
     this.eventEmitter.emit(CHAT_MESSAGE_SENT_EVENT, messageSentEvent);
 
     const sender = await this.userRepo.findOne({ where: { id: userId } });
+
+    // P1-3: never push to a participant who blocked the sender (either
+    // direction) or muted this conversation. Only the FCM emission is
+    // skipped — message persistence, unread bumps and the socket relay above
+    // are untouched.
+    const blocks =
+      recipientIds.length > 0
+        ? await this.blockRepo.find({
+            where: [
+              { blockerId: userId, blockedId: In(recipientIds) },
+              { blockerId: In(recipientIds), blockedId: userId },
+            ],
+          })
+        : [];
+    const blockedUserIds = new Set(
+      blocks.map((block) => (block.blockerId === userId ? block.blockedId : block.blockerId)),
+    );
+
     for (const p of otherParticipants) {
-      if (p.userId !== userId) {
-        this.eventEmitter.emit('notification.send', {
-          userId: p.userId,
-          type: 'new_message',
-          title: sender?.fullName || 'New Message',
-          body:
-            data.type === 'text'
-              ? data.content?.length > 100
-                ? data.content.substring(0, 100) + '...'
-                : data.content
-              : `Sent a ${data.type}`,
-          data: { conversationId, senderId: userId, messageId: saved.id },
-        });
-      }
+      if (p.userId === userId) continue;
+      if (p.isMuted || blockedUserIds.has(p.userId)) continue;
+      this.eventEmitter.emit('notification.send', {
+        userId: p.userId,
+        type: 'new_message',
+        title: sender?.fullName || 'New Message',
+        body:
+          data.type === 'text'
+            ? data.content?.length > 100
+              ? data.content.substring(0, 100) + '...'
+              : data.content
+            : `Sent a ${data.type}`,
+        data: { conversationId, senderId: userId, messageId: saved.id },
+      });
     }
 
     return saved;

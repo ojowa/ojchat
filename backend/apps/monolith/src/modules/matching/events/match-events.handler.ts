@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { OnEvent } from '@nestjs/event-emitter';
+import { OnEvent, EventEmitter2 } from '@nestjs/event-emitter';
 import {
   Match,
   Like,
@@ -9,7 +9,6 @@ import {
   ConversationParticipant,
   User,
   Profile,
-  Notification,
 } from '@app/common/entities';
 
 @Injectable()
@@ -29,8 +28,7 @@ export class MatchEventsHandler {
     private userRepository: Repository<User>,
     @InjectRepository(Profile)
     private profileRepository: Repository<Profile>,
-    @InjectRepository(Notification)
-    private notificationRepository: Repository<Notification>,
+    private readonly eventEmitter: EventEmitter2,
   ) {}
 
   @OnEvent('match.created')
@@ -63,32 +61,28 @@ export class MatchEventsHandler {
     const profileA = await this.profileRepository.findOne({ where: { userId: payload.user1Id } });
     const profileB = await this.profileRepository.findOne({ where: { userId: payload.user2Id } });
 
+    // P1-1: emit `notification.send` instead of inserting rows directly —
+    // `createAndPush` (via NotificationEventsHandler) creates the row, honors
+    // the recipient's `matchNotify` preference gate and pushes to FCM. The
+    // direct inserts never reached FCM even though the gate exists.
     if (profileA) {
-      await this.notificationRepository.save(
-        this.notificationRepository.create({
-          userId: payload.user1Id,
-          type: 'new_match',
-          title: 'New Match!',
-          body: `You matched with ${profileB?.firstName || 'someone'}! Send a message to start chatting.`,
-          data: { matchId: payload.matchId, conversationId: savedConversation.id },
-          status: 'sent',
-          sentAt: new Date(),
-        }),
-      );
+      this.eventEmitter.emit('notification.send', {
+        userId: payload.user1Id,
+        type: 'new_match',
+        title: 'New Match!',
+        body: `You matched with ${profileB?.firstName || 'someone'}! Send a message to start chatting.`,
+        data: { matchId: payload.matchId, conversationId: savedConversation.id },
+      });
     }
 
     if (profileB) {
-      await this.notificationRepository.save(
-        this.notificationRepository.create({
-          userId: payload.user2Id,
-          type: 'new_match',
-          title: 'New Match!',
-          body: `You matched with ${profileA?.firstName || 'someone'}! Send a message to start chatting.`,
-          data: { matchId: payload.matchId, conversationId: savedConversation.id },
-          status: 'sent',
-          sentAt: new Date(),
-        }),
-      );
+      this.eventEmitter.emit('notification.send', {
+        userId: payload.user2Id,
+        type: 'new_match',
+        title: 'New Match!',
+        body: `You matched with ${profileA?.firstName || 'someone'}! Send a message to start chatting.`,
+        data: { matchId: payload.matchId, conversationId: savedConversation.id },
+      });
     }
   }
 
@@ -108,17 +102,10 @@ export class MatchEventsHandler {
   async handleSuperLikeSent(payload: { fromUserId: string; toUserId: string; matchId?: string }) {
     this.logger.log(`Handling super_like.sent from ${payload.fromUserId} to ${payload.toUserId}`);
 
-    await this.notificationRepository.save(
-      this.notificationRepository.create({
-        userId: payload.toUserId,
-        type: 'super_like',
-        title: 'Super Like!',
-        body: 'Someone super liked you! Check your discover feed.',
-        data: { fromUserId: payload.fromUserId, matchId: payload.matchId },
-        status: 'sent',
-        sentAt: new Date(),
-      }),
-    );
+    // P1-1: no notification row is inserted here — the outbox path
+    // (matching.service.ts) already enqueues a `notification.send` for this
+    // super like, which creates the row and pushes to FCM. Inserting one here
+    // as well produced a duplicate.
   }
 
   @OnEvent('match.unmatch')

@@ -766,6 +766,9 @@ export class MatchingService {
    * `OutboxCronService`. Each row is processed once; failures are retried up
    * to `maxAttempts` before the row is marked `failed`. Rows are never
    * deleted, so nothing is ever lost and the drain is idempotent-safe.
+   * A row is marked `processed` only after its listeners finish (P2-5 uses
+   * `emitAsync`), so a crash or a listener throw mid-send leaves it pending
+   * for a retry instead of silently dropping the side effect.
    */
   async drainOutbox(limit = 25): Promise<void> {
     const pending = await this.outboxService.findPending(limit);
@@ -787,20 +790,24 @@ export class MatchingService {
    * - `elo.update` → Elo score adjustment
    * - `behavior.track` → behavior row + target Elo adjustment
    * - `deck.refill` → warm the viewer's deck off the request path
+   *
+   * Event listeners are awaited through `emitAsync()` (P2-5), so the caller
+   * only marks the row `processed` after the side effects — including the
+   * FCM send — actually finished; a throw lands in the failure path below.
    */
   private async processOutboxItem(item: { event: string; payload: any }): Promise<void> {
     switch (item.event) {
       case 'match.created':
-        this.eventEmitter.emit('match.created', item.payload);
+        await this.eventEmitter.emitAsync('match.created', item.payload);
         break;
       case 'user.liked':
-        this.eventEmitter.emit('user.liked', item.payload);
+        await this.eventEmitter.emitAsync('user.liked', item.payload);
         break;
       case 'super_like.sent':
-        this.eventEmitter.emit('super_like.sent', item.payload);
+        await this.eventEmitter.emitAsync('super_like.sent', item.payload);
         break;
       case 'notification.send':
-        this.eventEmitter.emit('notification.send', item.payload);
+        await this.eventEmitter.emitAsync('notification.send', item.payload);
         break;
       case 'elo.update':
         await this.enhancementService.updateEloOnMatch(item.payload.userId);

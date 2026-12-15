@@ -16,7 +16,7 @@ import { In, Repository } from 'typeorm';
 import { CallSession } from '@app/common/entities';
 import { authenticateSocket } from '../../gateway/socket-auth';
 
-const CALL_RING_TIMEOUT_MS = 30_000;
+export const CALL_RING_TIMEOUT_MS = 30_000;
 
 interface CallRoom {
   callId: string;

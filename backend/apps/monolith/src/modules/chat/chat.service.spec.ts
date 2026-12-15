@@ -22,6 +22,7 @@ describe('ChatService.sendMessage realtime event', () => {
     const userRepository = {
       findOne: jest.fn().mockResolvedValue({ fullName: 'Sender' }),
     };
+    const blockRepository = { find: jest.fn().mockResolvedValue([]) };
     const eventEmitter = { emit: jest.fn() };
     const service = new ChatService(
       {} as Repository<any>,
@@ -33,6 +34,7 @@ describe('ChatService.sendMessage realtime event', () => {
       {} as Repository<any>,
       {} as Repository<any>,
       {} as Repository<any>,
+      blockRepository as unknown as Repository<any>,
       eventEmitter as any,
     );
 
@@ -63,6 +65,7 @@ describe('ChatService.sendMessage idempotency (audit C3)', () => {
       find: jest.fn().mockResolvedValue([{ userId: 'sender-1' }, { userId: 'recipient-1' }]),
     };
     const userRepository = { findOne: jest.fn().mockResolvedValue({ fullName: 'Sender' }) };
+    const blockRepository = { find: jest.fn().mockResolvedValue([]) };
     const eventEmitter = { emit: jest.fn() };
     const service = new ChatService(
       {} as Repository<any>,
@@ -74,6 +77,7 @@ describe('ChatService.sendMessage idempotency (audit C3)', () => {
       {} as Repository<any>,
       {} as Repository<any>,
       {} as Repository<any>,
+      blockRepository as unknown as Repository<any>,
       eventEmitter as any,
     );
     return { service, eventEmitter };

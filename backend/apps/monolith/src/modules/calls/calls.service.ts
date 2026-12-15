@@ -1,9 +1,9 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CallSession } from '@app/common/entities';
-import { CallsGateway } from './calls.gateway';
+import { CallsGateway, CALL_RING_TIMEOUT_MS } from './calls.gateway';
 
 @Injectable()
 export class CallsService {
@@ -14,6 +14,26 @@ export class CallsService {
   ) {}
 
   async startCall(callerId: string, data: any) {
+    // P1-4: a call that is already ringing or active between the same pair
+    // has already pushed an `incoming_call` — the socket gateway's
+    // `call.initiated` path (the mobile app's only start flow) emits the
+    // push itself and dedupes by callId, and an earlier REST start for the
+    // same pair pushed too. Suppress the second push; mirroring the
+    // gateway's dedupe, a stale ringing row (outside the ring window) no
+    // longer counts. The check runs before the insert so the row we are
+    // about to create can never match itself.
+    const inFlight = await this.callRepo.findOne({
+      where: [
+        { callerId, calleeId: data.recipientId, status: In(['ringing', 'active']) },
+        { callerId: data.recipientId, calleeId: callerId, status: In(['ringing', 'active']) },
+      ],
+      order: { startedAt: 'DESC' },
+    });
+    const suppressPush =
+      !!inFlight &&
+      (inFlight.status === 'active' ||
+        new Date(inFlight.startedAt).getTime() + CALL_RING_TIMEOUT_MS > Date.now());
+
     const call = this.callRepo.create({
       callerId,
       calleeId: data.recipientId,
@@ -29,18 +49,20 @@ export class CallsService {
       callType: data.callType,
       conversationId: data.conversationId,
     });
-    this.eventEmitter.emit('notification.send', {
-      userId: data.recipientId,
-      type: 'incoming_call',
-      title: 'Incoming Call',
-      body: `${data.callType === 'video' ? 'Video' : 'Voice'} call`,
-      data: {
-        callId: saved.id,
-        callerId,
-        callType: data.callType,
-        conversationId: data.conversationId,
-      },
-    });
+    if (!suppressPush) {
+      this.eventEmitter.emit('notification.send', {
+        userId: data.recipientId,
+        type: 'incoming_call',
+        title: 'Incoming Call',
+        body: `${data.callType === 'video' ? 'Video' : 'Voice'} call`,
+        data: {
+          callId: saved.id,
+          callerId,
+          callType: data.callType,
+          conversationId: data.conversationId,
+        },
+      });
+    }
     return saved;
   }
 
